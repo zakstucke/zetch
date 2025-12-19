@@ -60,4 +60,4 @@ def test_file_cmd_invalid(
             setup(manager)
 
         with pytest.raises(ValueError, match=err_expected):
-            cli.run(["zetch", *args], custom_root=pathlib.Path(manager.root_dir))
+            cli.run([cli.binary_path(), *args], custom_root=pathlib.Path(manager.root_dir))

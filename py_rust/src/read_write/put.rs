@@ -1,23 +1,21 @@
-use super::{
-    filetype::FileType, langs, source::Source, traverser::TravNode, utils::raise_invalid_path,
-};
-use crate::{args::PutCommand, coerce::coerce, prelude::*};
+use super::{filetype::FileType, langs, traverser::TravNode, utils::raise_invalid_path};
+use crate::prelude::*;
 
 static EMPTY_OBJ: &str = "{}";
+static EMPTY_ARR: &str = "[]";
 
 /// Handle putting.
 ///
 /// Note the file should already be checked to be valid for the given type and so the initial load should raise InternalError if it fails (aka it shouldn't fail.)
 pub fn handle_put(
-    fargs: &PutCommand,
+    to_write_val: &serde_json::Value,
     path: &[&str],
     ft: FileType,
-    file_contents: String,
-    source: Source,
-) -> Result<(), Report<Zerr>> {
-    let mut manager = langs::Manager::new(ft, &file_contents)?;
-    let to_write_val = coerce(&serde_json::Value::String(fargs.put.clone()), &fargs.coerce)?;
-    let to_write_json = serde_json::to_string(&to_write_val).change_context(Zerr::InternalError)?;
+    file_contents: &str,
+    only_if_missing: bool,
+) -> Result<Option<String>, Report<Zerr>> {
+    let mut manager = langs::Manager::new(ft, file_contents)?;
+    let to_write_json = serde_json::to_string(&to_write_val).context(Zerr::InternalError)?;
 
     let mut modified = false;
 
@@ -27,12 +25,19 @@ pub fn handle_put(
         for (path_index, key) in path.iter().enumerate() {
             let is_last = path_index == path.len() - 1;
 
-            match trav.active()? {
+            let active = trav.active()?;
+            match active {
                 TravNode::Array => {
-                    let index = trav.key_as_index(key)?;
+                    let array_len = trav.array_len()?;
+
+                    let index = if key.trim().to_lowercase() == "-1" {
+                        array_len
+                    } else {
+                        trav.key_as_index(key)?
+                    };
 
                     let mut push = false;
-                    match index.cmp(&trav.array_len()?) {
+                    match index.cmp(&array_len) {
                         // Fine:
                         std::cmp::Ordering::Less => (),
                         // One greater than current max index, allow pushing onto end
@@ -44,7 +49,7 @@ pub fn handle_put(
                                 path.len() - 1,
                                 trav.active_as_serde()?
                             )
-                            .attach_printable(format!("Array index '{key}' is out of bounds.")));
+                            .attach(format!("Array index '{key}' is out of bounds.")));
                         }
                     }
 
@@ -56,6 +61,10 @@ pub fn handle_put(
                             trav.array_push(to_add)?;
                             modified = true;
                         } else {
+                            if only_if_missing {
+                                return Ok(None);
+                            }
+
                             // Replacing an existing value, don't rewrite if identical value:
                             let existing = match trav.active_as_serde()? {
                                 serde_json::Value::Array(mut arr) => arr.swap_remove(index),
@@ -65,7 +74,7 @@ pub fn handle_put(
                                     ));
                                 }
                             };
-                            if existing != to_write_val {
+                            if &existing != to_write_val {
                                 trav.array_set_index(index, to_add)?;
                                 modified = true;
                             }
@@ -80,14 +89,27 @@ pub fn handle_put(
                     };
 
                     if is_last {
+                        if only_if_missing && existing.is_some() {
+                            return Ok(None);
+                        }
                         // Don't rewrite if the value already exists and is identical:
-                        if existing.is_none() || (existing.unwrap() != to_write_val) {
+                        if existing.is_none() || (&existing.unwrap() != to_write_val) {
                             trav.object_set_key(key, &to_write_json)?;
                             modified = true;
                         }
                     } else if existing.is_none() {
                         // Fill in intermediary objects in puts if missing:
-                        trav.object_set_key(key, EMPTY_OBJ)?;
+                        if let Some(Ok(_)) = path.get(path_index + 1).map(|next_key| {
+                            if next_key.trim().to_lowercase() == "-1" {
+                                Ok(0)
+                            } else {
+                                trav.key_as_index(next_key)
+                            }
+                        }) {
+                            trav.object_set_key(key, EMPTY_ARR)?;
+                        } else {
+                            trav.object_set_key(key, EMPTY_OBJ)?;
+                        }
                         modified = true;
                     }
 
@@ -107,8 +129,8 @@ pub fn handle_put(
 
     // Rewrite the file only if modified, if not don't want to touch:
     if modified {
-        source.write(&manager.rewrite()?)?;
+        Ok(Some(manager.rewrite()?))
+    } else {
+        Ok(None)
     }
-
-    Ok(())
 }

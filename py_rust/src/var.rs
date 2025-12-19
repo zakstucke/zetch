@@ -1,3 +1,5 @@
+use std::ops::Deref;
+
 use crate::{
     args::{ReadOutputFormat, VarCommand},
     prelude::*,
@@ -5,24 +7,24 @@ use crate::{
 };
 
 /// Read a finalised config variable.
-pub fn read_var(args: &crate::args::Args, read: &VarCommand) -> Result<(), Report<Zerr>> {
-    let mut state = State::new(args)?;
+pub async fn read_var(args: &crate::args::Args, read: &VarCommand) -> Result<(), Report<Zerr>> {
+    let state = State::new(args).await?;
 
     // Only need to load the specific target:
-    let target = state.load_var(read.var.as_str(), false)?;
+    let target = state.load_var(read.var.as_str(), false).await?;
 
     // Handle different output formats:
     match read.output {
-        ReadOutputFormat::Raw => match target {
+        ReadOutputFormat::Raw => match target.deref() {
             serde_json::Value::String(s) => println!("{s}"),
             target => println!(
                 "{}",
-                serde_json::to_string(&target).change_context(Zerr::InternalError)?
+                serde_json::to_string(&target).context(Zerr::InternalError)?
             ),
         },
         ReadOutputFormat::Json => println!(
             "{}",
-            serde_json::to_string_pretty(&target).change_context(Zerr::InternalError)?
+            serde_json::to_string_pretty(&target).context(Zerr::InternalError)?
         ),
     }
     Ok(())

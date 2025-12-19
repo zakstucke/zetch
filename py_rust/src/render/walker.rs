@@ -53,12 +53,10 @@ pub fn create(root: &Path, state: &State) -> Result<WalkBuilder, Report<Zerr>> {
             // Add a leading "!" to invert:
             format!("!{trimmed}")
         };
-        overrider
-            .add(&inverted)
-            .change_context(Zerr::InternalError)?;
+        overrider.add(&inverted).context(Zerr::InternalError)?;
     }
 
-    builder.overrides(overrider.build().change_context(Zerr::InternalError)?);
+    builder.overrides(overrider.build().context(Zerr::InternalError)?);
 
     Ok(builder)
 }
@@ -70,13 +68,13 @@ fn config_path_relative_to_root(
 ) -> Result<Option<PathBuf>, Report<Zerr>> {
     // Make both absolute to start:
     let root = if root.is_relative() {
-        root.canonicalize().change_context(Zerr::InternalError)?
+        root.canonicalize().context(Zerr::InternalError)?
     } else {
         root.to_path_buf()
     };
 
     let config = if config.is_relative() {
-        config.canonicalize().change_context(Zerr::InternalError)?
+        config.canonicalize().context(Zerr::InternalError)?
     } else {
         config.to_path_buf()
     };
@@ -86,7 +84,7 @@ fn config_path_relative_to_root(
         Ok(Some(
             config
                 .strip_prefix(&root)
-                .change_context(Zerr::InternalError)?
+                .context(Zerr::InternalError)?
                 .to_path_buf(),
         ))
     } else {
@@ -139,7 +137,7 @@ pub fn find_templates(
     let mut templates = vec![];
     let mut files_checked = 0;
     for entry in walker.build() {
-        let entry = entry.change_context(Zerr::InternalError)?;
+        let entry = entry.context(Zerr::InternalError)?;
         if entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
             let filename = entry.file_name().to_string_lossy();
             for (middle_regex, end_regex) in regex_pairs.iter() {

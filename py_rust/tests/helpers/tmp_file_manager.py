@@ -5,8 +5,7 @@ import tempfile
 import typing as tp
 import uuid
 
-import zetch
-
+from .toml_create import toml_create
 from .types import InputConfig
 
 
@@ -72,7 +71,7 @@ class TmpFileManager:
 
     def create_cfg(self, config: InputConfig) -> pathlib.Path:
         return self.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             suffix=".toml",
         )
 

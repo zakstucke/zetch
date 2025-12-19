@@ -5,15 +5,14 @@ import typing as tp
 from unittest import mock
 
 import pytest
-import zetch
 
-from .helpers import cli, utils
+from .helpers import cli, toml_create, utils
 from .helpers.tmp_file_manager import TmpFileManager
 from .helpers.types import InputConfig
 
 
 def cfg_str(config: InputConfig) -> str:
-    return zetch._toml_create(config)
+    return toml_create.toml_create(config)
 
 
 @pytest.mark.parametrize(

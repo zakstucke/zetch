@@ -7,7 +7,6 @@ mod lockfile;
 mod mini_env;
 mod template;
 mod walker;
-pub use lockfile::hash_contents;
 pub use walker::get_template_matcher_rewrite_mapping;
 
 use crate::{
@@ -15,22 +14,21 @@ use crate::{
     utils::timing::format_duration,
 };
 
-pub fn render(args: &crate::args::Args, render_args: &RenderCommand) -> Result<bool, Report<Zerr>> {
+pub async fn render(render_args: &RenderCommand, state: &mut State) -> Result<bool, Report<Zerr>> {
     args_validate::args_validate(render_args)?;
 
     let mut lockfile = timeit!("Lockfile preparation", {
         self::lockfile::Lockfile::load(render_args.root.clone(), render_args.force)
     });
 
-    let mut state = State::new(args)?;
-    state.load_all_vars()?;
+    state.load_all_vars().await?;
     debug!("State: {:#?}", state);
 
-    let (written, identical) = render_inner(&state, render_args, &mut lockfile)?;
+    let (written, identical) = render_inner(state, render_args, &mut lockfile)?;
 
     // Run post-tasks only if not light/superlight:
     if !state.light {
-        state.conf.tasks.run_post(&state)?;
+        state.conf.tasks.run_post(state).await?;
     }
 
     timeit!("Syncing lockfile", { lockfile.sync() })?;
@@ -59,10 +57,9 @@ pub fn render(args: &crate::args::Args, render_args: &RenderCommand) -> Result<b
         };
 
         // Write as json to zetch_debug.json at root:
-        let debug_json =
-            serde_json::to_string_pretty(&debug).change_context(Zerr::InternalError)?;
+        let debug_json = serde_json::to_string_pretty(&debug).context(Zerr::InternalError)?;
         std::fs::write(render_args.root.join("zetch_debug.json"), debug_json)
-            .change_context(Zerr::InternalError)?;
+            .context(Zerr::InternalError)?;
     }
 
     let num_tasks = if state.light {
@@ -70,6 +67,7 @@ pub fn render(args: &crate::args::Args, render_args: &RenderCommand) -> Result<b
     } else {
         state.conf.tasks.pre.len() + state.conf.tasks.post.len()
     };
+
     println!(
         "{} {} template{} written, {} identical.{} Lockfile {}. {} elapsed.",
         "zetch:".bold(),
@@ -89,7 +87,7 @@ pub fn render(args: &crate::args::Args, render_args: &RenderCommand) -> Result<b
         format_duration(
             GLOBAL_TIME_RECORDER
                 .total_elapsed()
-                .change_context(Zerr::InternalError)?
+                .context(Zerr::InternalError)?
         )
     );
 
@@ -130,8 +128,8 @@ fn render_inner(
             let tmpl = match env.get_template(&template.rel_path) {
                 Ok(tmpl) => Ok(tmpl),
                 Err(e) => match e.kind() {
-                    minijinja::ErrorKind::BadEscape => Err(e).change_context(Zerr::RenderTemplateError).attach_printable("Bad string escape in template. If windows filepaths being used in the template, make sure they've been escaped with an extra backslash. E.g. '.\\\\Desktop\\\\file.txt'"),
-                    _ => Err(e).change_context(Zerr::InternalError),
+                    minijinja::ErrorKind::BadEscape => Err(e).context(Zerr::RenderTemplateError).attach("Bad string escape in template. If windows filepaths being used in the template, make sure they've been escaped with an extra backslash. E.g. '.\\\\Desktop\\\\file.txt'"),
+                    _ => Err(e).context(Zerr::InternalError),
                 },
             }?;
 
@@ -139,13 +137,13 @@ fn render_inner(
                 Ok(compiled) => compiled,
                 Err(e) => {
                     let mut out_e = zerr!(Zerr::RenderTemplateError, "Failed to render template.")
-                        .attach_printable(format!("{e}"));
+                        .attach(format!("{e}"));
 
                     // Rendering failed, important here to give a really nice error as common user error.
                     // So print the lines around the error if possible:
                     if let Some(err_line_no) = e.line() {
-                        let source_code = std::fs::read_to_string(&template.path)
-                            .change_context(Zerr::InternalError)?;
+                        let source_code =
+                            std::fs::read_to_string(&template.path).context(Zerr::InternalError)?;
                         let lines = source_code.lines().collect::<Vec<_>>();
                         let start_line_no = if err_line_no > 3 { err_line_no - 3 } else { 1 };
                         let end_line_no = (err_line_no + 3).min(lines.len());
@@ -192,7 +190,7 @@ fn render_inner(
                                 s.push_str(&format!("{extra_indent}{line_no}| {line}\n"));
                             }
                         }
-                        out_e = out_e.attach_printable(s);
+                        out_e = out_e.attach(s);
                     }
 
                     return Err(out_e);
@@ -205,7 +203,7 @@ fn render_inner(
                 identical.push(template);
             }
         }
-        Ok::<_, error_stack::Report<Zerr>>(())
+        Ok::<_, rootcause::Report<Zerr>>(())
     })?;
 
     Ok((written, identical))

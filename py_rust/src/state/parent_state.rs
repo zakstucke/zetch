@@ -1,8 +1,9 @@
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
+use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
@@ -21,7 +22,7 @@ pub static CACHED_STATE_ENV_VAR: &str = "ZETCH_TMP_STORED_CONFIG_PATH";
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StoredParentState {
     pub conf: Config,
-    pub ctx: HashMap<String, serde_json::Value>,
+    pub ctx: DashMap<String, Arc<serde_json::Value>>,
     pub final_config_path: PathBuf,
 }
 
@@ -35,8 +36,8 @@ pub fn store_parent_state(state: &State) -> Result<PathBuf, Report<Zerr>> {
         final_config_path: state.final_config_path.clone(),
     };
 
-    let temp = NamedTempFile::new().change_context(Zerr::InternalError)?;
-    serde_json::to_writer(&temp, &stored_state).change_context(Zerr::InternalError)?;
+    let temp = NamedTempFile::new().context(Zerr::InternalError)?;
+    serde_json::to_writer(&temp, &stored_state).context(Zerr::InternalError)?;
     let buf = temp.path().to_path_buf();
     // Keep stored to prevent dropping and getting cleaned up too early:
     state.cached_state_file.lock().replace(temp);
@@ -53,9 +54,9 @@ pub fn load_parent_state() -> Result<Option<StoredParentState>, Report<Zerr>> {
     if let Ok(path) = std::env::var(CACHED_STATE_ENV_VAR) {
         let path = Path::new(&path);
         if path.exists() {
-            let contents = std::fs::read_to_string(path).change_context(Zerr::InternalError)?;
+            let contents = std::fs::read_to_string(path).context(Zerr::InternalError)?;
             let decoded: StoredParentState =
-                serde_json::from_str(&contents).change_context(Zerr::InternalError)?;
+                serde_json::from_str(&contents).context(Zerr::InternalError)?;
             return Ok(Some(decoded));
         } else {
             warn!(

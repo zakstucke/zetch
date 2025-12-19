@@ -4,11 +4,10 @@ import uuid
 from pathlib import Path
 
 import pytest
-import zetch
 
 from ..helpers import cli
 from ..helpers.tmp_file_manager import TmpFileManager
-from ..helpers.utils import get_lockfile_path, remove_template
+from ..helpers.utils import get_current_version, get_lockfile_path, hash_contents, remove_template
 
 
 @pytest.mark.parametrize(
@@ -86,11 +85,9 @@ def test_corrupt_lockfile(lock_contents: str):
         # Should have managed to recreate the lockfile:
         with open(lockfile_path, "r") as file:
             assert json.load(file) == {
-                "version": zetch.__version__,
+                "version": get_current_version(),
                 "files": {
-                    str(template.relative_to(manager.root_dir)): zetch._hash_contents(
-                        "Hello, World!"
-                    ),
+                    str(template.relative_to(manager.root_dir)): hash_contents("Hello, World!"),
                 },
             }
 
@@ -104,7 +101,7 @@ def test_corrupt_lockfile(lock_contents: str):
 
         with open(lockfile_path, "r") as file:
             assert json.load(file) == {
-                "version": zetch.__version__,
+                "version": get_current_version(),
                 "files": {},
             }
 
@@ -149,12 +146,10 @@ def test_lockfile_only_write_when_needed():
         assert result["debug"]["written"] == [remove_template(template1)]
         with open(get_lockfile_path(manager.root_dir), "r") as file:
             assert json.load(file) == {
-                "version": zetch.__version__,
+                "version": get_current_version(),
                 "files": {
                     # Should be relative to the root_dir as that's where the lockfile is stored:
-                    str(template1.relative_to(manager.root_dir)): zetch._hash_contents(
-                        "Updated, World!"
-                    ),
+                    str(template1.relative_to(manager.root_dir)): hash_contents("Updated, World!"),
                 },
             }
 
@@ -177,7 +172,7 @@ def test_lockfile_deterministic_ordering():
             # In cur python think will be ordered by default, but older pythons might not be,
             # so use ordered dict in json decoder to be sure order unaffected by loading into python:
             lock = json.load(file, object_pairs_hook=collections.OrderedDict)
-            assert lock["version"] == zetch.__version__
+            assert lock["version"] == get_current_version()
 
             # They should come out in alphabetical order:
             assert [k for k in lock["files"]] == sorted(filenames)

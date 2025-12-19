@@ -5,12 +5,12 @@ use crate::{args::ReplaceMatcherCommand, prelude::*, state::State};
 /// Search the current directory for all template files (using the old matcher), replace the filename with the new matcher.
 ///
 /// Will show all files that will be renamed and prompt for confirmation before renaming.
-pub fn replace(
+pub async fn replace(
     args: &crate::args::Args,
     replace_args: &ReplaceMatcherCommand,
 ) -> Result<(), Report<Zerr>> {
     let root = PathBuf::from(".");
-    let state = State::new(args)?;
+    let state = State::new(args).await?;
 
     let mapping = crate::render::get_template_matcher_rewrite_mapping(
         &root,
@@ -36,12 +36,12 @@ pub fn replace(
         info!("  {} -> {}", old_path.display(), new_path.display());
     }
 
-    let confirmed = crate::utils::user_input::sync_confirm("Update filenames?")?;
+    let confirmed = crate::utils::user_input::confirm("Update filenames?").await?;
     if !confirmed {
         info!("Aborting.");
     } else {
         for (old_path, new_path) in mapping.iter() {
-            std::fs::rename(old_path, new_path).change_context(Zerr::InternalError)?;
+            std::fs::rename(old_path, new_path).context(Zerr::InternalError)?;
         }
     }
 

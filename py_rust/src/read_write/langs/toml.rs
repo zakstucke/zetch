@@ -16,6 +16,7 @@ enum Inner<'t> {
     Table(&'t mut Table),
 }
 
+#[derive(Debug)]
 pub struct Active<'t> {
     inner: Inner<'t>,
 }
@@ -131,7 +132,7 @@ impl<'t, 'r> Traversable<'r> for TomlTraverser<'t> {
                             let new_val = maintain_decor_val(
                                 serde_to_value(
                                     serde_json::from_str::<serde_json::Value>(json_str)
-                                        .change_context(Zerr::InternalError)?,
+                                        .context(Zerr::InternalError)?,
                                 )?,
                                 arr.get(index),
                             );
@@ -150,7 +151,7 @@ impl<'t, 'r> Traversable<'r> for TomlTraverser<'t> {
                     Item::ArrayOfTables(arr) => {
                         let mut table = serde_to_table(
                             serde_json::from_str::<serde_json::Value>(json_str)
-                                .change_context(Zerr::InternalError)?,
+                                .context(Zerr::InternalError)?,
                         )?;
 
                         // No in built replace for array tables, have to hack it together by extracting then replacing:
@@ -202,14 +203,14 @@ impl<'t, 'r> Traversable<'r> for TomlTraverser<'t> {
 
     fn array_push(&self, json_str: &'r str) -> Result<(), Report<Zerr>> {
         self.with_active(|active| {
+            let json_value =
+                serde_json::from_str::<serde_json::Value>(json_str).context(Zerr::InternalError)?;
+
             macro_rules! handle_val {
                 ($val:expr) => {
                     match $val {
                         toml_edit::Value::Array(arr) => {
-                            arr.push(serde_to_value(
-                                serde_json::from_str::<serde_json::Value>(json_str)
-                                    .change_context(Zerr::InternalError)?,
-                            )?);
+                            arr.push(serde_to_value(json_value)?);
                             Ok(())
                         }
                         _ => Err(zerr_int!()),
@@ -217,15 +218,24 @@ impl<'t, 'r> Traversable<'r> for TomlTraverser<'t> {
                 };
             }
 
+            if let Inner::Item(item) = &mut active.inner {
+                let replace = if let Item::Value(toml_edit::Value::Array(arr)) = item {
+                    arr.is_empty()
+                } else {
+                    false
+                };
+                // Note also checking can be converted to a table, this was a bug before.
+                if replace && serde_to_table(json_value.clone()).is_ok() {
+                    **item = Item::ArrayOfTables(toml_edit::ArrayOfTables::default());
+                }
+            }
+
             match &mut active.inner {
                 Inner::Value(val) => handle_val!(val),
                 Inner::Item(item) => match item {
                     Item::Value(val) => handle_val!(val),
                     Item::ArrayOfTables(arr) => {
-                        let table = serde_to_table(
-                            serde_json::from_str::<serde_json::Value>(json_str)
-                                .change_context(Zerr::InternalError)?,
-                        )?;
+                        let table = serde_to_table(json_value)?;
                         arr.push(table);
                         Ok(())
                     }
@@ -322,9 +332,8 @@ impl<'t, 'r> Traversable<'r> for TomlTraverser<'t> {
 
     fn object_set_key(&self, key: &'r str, json_str: &'r str) -> Result<(), Report<Zerr>> {
         self.with_active(|active| {
-            let raw_new_val = serde_to_value(
-                serde_json::from_str(json_str).change_context(Zerr::InternalError)?,
-            )?;
+            let raw_new_val =
+                serde_to_value(serde_json::from_str(json_str).context(Zerr::InternalError)?)?;
 
             macro_rules! new_val {
                 ($table:expr) => {
@@ -451,6 +460,7 @@ fn value_to_serde(value: &Value) -> Result<serde_json::Value, Report<Zerr>> {
 }
 
 // Convert a value to a table (not an inline one, a proper one), raising a user error if its not possible.
+#[track_caller]
 fn serde_to_table(val: serde_json::Value) -> Result<Table, Report<Zerr>> {
     Ok(match val {
         serde_json::Value::Object(obj) => {
@@ -462,7 +472,8 @@ fn serde_to_table(val: serde_json::Value) -> Result<Table, Report<Zerr>> {
         }
         _ => Err(zerr!(
             Zerr::InvalidPutValue,
-            "Value is not an object, can't convert to table where a table is required."
+            "Value is not an object, can't convert to table where a table is required. Obj: {}",
+            serde_json::to_string(&val).unwrap_or_else(|_| "<serialization error>".to_string())
         ))?,
     })
 }

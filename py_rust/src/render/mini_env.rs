@@ -31,7 +31,7 @@ pub fn new_mini_env<'a>(
                 state.conf.engine.comment_end.clone(),
             )
             .build()
-            .change_context(Zerr::InternalError)?,
+            .context(Zerr::InternalError)?,
     );
 
     // Used to be user configurable, but want to modify code as little as possible, so forcibly disable modification of newlines:
@@ -49,8 +49,11 @@ pub fn new_mini_env<'a>(
     env.set_loader(custom_loader(root));
 
     // Load in the context:
-    for (name, value) in state.ctx.iter() {
-        env.add_global(name, minijinja::Value::from_serialize(value));
+    for entry in state.ctx.iter() {
+        env.add_global(
+            entry.key().to_string(),
+            minijinja::Value::from_serialize(entry.value()),
+        );
     }
 
     // Load in custom rust functions:
@@ -67,7 +70,7 @@ pub fn new_mini_env<'a>(
                 Zerr::ConfigInvalid,
                 "Failed to register custom function: '{}.{}' as it clashes with a context key.",
                 Python::with_gil(|py| { py_fn.getattr(py, "__module__")?.extract::<String>(py) })
-                    .change_context(Zerr::InternalError)?,
+                    .context(Zerr::InternalError)?,
                 name
             ));
         }
@@ -93,7 +96,7 @@ pub fn new_mini_env<'a>(
                                 .call(py, py_args, py_kwargs.as_ref())
                                 .map_err(|e: PyErr| zerr!(Zerr::CustomPyFunctionError, "{}", e))?;
                             let rustified: serde_json::Value =
-                                depythonize(py_result.bind(py)).change_context(Zerr::CustomPyFunctionError).attach_printable_lazy(|| {
+                                depythonize(py_result.bind(py)).context(Zerr::CustomPyFunctionError).attach_with(|| {
                                     "Failed to convert python result to a rust-like value."
                                 })?;
                             Ok(rustified)

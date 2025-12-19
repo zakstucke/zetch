@@ -1,4 +1,4 @@
-use super::py_yaml::{YamlLoc, YamlUpdate, py_modify_yaml};
+use super::modify_yaml::{YamlLoc, YamlUpdate, modify_yaml};
 use crate::{
     prelude::*,
     read_write::traverser::{TravNode, Traversable, Traverser},
@@ -13,7 +13,7 @@ impl YamlRoot {
     pub fn new(file_contents: &str) -> Result<Self, Report<Zerr>> {
         Ok(Self {
             file_contents: file_contents.to_string(),
-            root_value: serde_yaml::from_str(file_contents).change_context(Zerr::InternalError)?,
+            root_value: serde_yaml::from_str(file_contents).context(Zerr::InternalError)?,
         })
     }
 
@@ -78,9 +78,7 @@ impl<'t, 'r> Traversable<'r> for YamlTraverser<'t, 'r> {
     }
 
     fn active_as_serde(&self) -> Result<serde_json::Value, Report<Zerr>> {
-        self.with_active(|active| {
-            serde_json::to_value(&active.value).change_context(Zerr::InternalError)
-        })
+        self.with_active(|active| serde_json::to_value(&active.value).context(Zerr::InternalError))
     }
 
     fn array_enter(&self, index: usize) -> Result<(), Report<Zerr>> {
@@ -102,7 +100,7 @@ impl<'t, 'r> Traversable<'r> for YamlTraverser<'t, 'r> {
     fn array_set_index(&self, index: usize, json_str: &'r str) -> Result<(), Report<Zerr>> {
         self.with_active(|active| {
             with_array(active.value, |arr| {
-                arr[index] = serde_json::from_str(json_str).change_context(Zerr::InternalError)?;
+                arr[index] = serde_json::from_str(json_str).context(Zerr::InternalError)?;
 
                 // The output file contents is handled separately with batched updates:
                 let mut path = active.cur_path.clone();
@@ -125,7 +123,7 @@ impl<'t, 'r> Traversable<'r> for YamlTraverser<'t, 'r> {
             with_array(active.value, |arr| {
                 let old_len = arr.len();
 
-                arr.push(serde_json::from_str(json_str).change_context(Zerr::InternalError)?);
+                arr.push(serde_json::from_str(json_str).context(Zerr::InternalError)?);
 
                 // The output file contents is handled separately with batched updates:
                 let mut path = active.cur_path.clone();
@@ -178,7 +176,7 @@ impl<'t, 'r> Traversable<'r> for YamlTraverser<'t, 'r> {
             with_object(active.value, |obj| {
                 obj.insert(
                     serde_yaml::Value::String(key.to_string()),
-                    serde_json::from_str(json_str).change_context(Zerr::InternalError)?,
+                    serde_json::from_str(json_str).context(Zerr::InternalError)?,
                 );
 
                 // The output file contents is handled separately with batched updates:
@@ -209,11 +207,10 @@ impl<'t, 'r> Traversable<'r> for YamlTraverser<'t, 'r> {
     }
 
     fn finish(&self) -> Result<(), Report<Zerr>> {
-        // Need to update the roots contents by calling python with the batched updates:
         self.with_active(|active| {
             if !active.updates.is_empty() {
                 *active.root =
-                    py_modify_yaml(active.root.to_string(), std::mem::take(&mut active.updates))?;
+                    modify_yaml(active.root.to_string(), std::mem::take(&mut active.updates))?;
             }
             Ok(())
         })

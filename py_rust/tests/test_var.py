@@ -23,7 +23,7 @@ def run_read_var(toml: str, var: str, is_json=False) -> str:
     with TmpFileManager() as manager:
         return cli.run(
             [
-                "zetch",
+                cli.binary_path(),
                 "var",
                 var,
                 "--config",

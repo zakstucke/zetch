@@ -1,6 +1,7 @@
-use std::{
-    io::Read,
-    path::Path,
+use std::path::Path;
+
+use tokio::{
+    io::AsyncReadExt,
     process::{ChildStderr, ChildStdout},
 };
 
@@ -13,7 +14,7 @@ pub struct CmdOut<'a> {
 }
 
 impl<'a> CmdOut<'a> {
-    pub fn new(
+    pub async fn new(
         commands: &'a [String],
         child_stdouts: Vec<ChildStdout>,
         child_stderrs: Vec<ChildStderr>,
@@ -25,8 +26,9 @@ impl<'a> CmdOut<'a> {
             let mut output = String::new();
             child_stdout
                 .read_to_string(&mut output)
-                .change_context(Zerr::InternalError)
-                .attach_printable("Failed to read stdout")?;
+                .await
+                .context(Zerr::InternalError)
+                .attach("Failed to read stdout")?;
             stdouts.push(output);
         }
 
@@ -34,8 +36,9 @@ impl<'a> CmdOut<'a> {
             let mut output = String::new();
             child_stderr
                 .read_to_string(&mut output)
-                .change_context(Zerr::InternalError)
-                .attach_printable("Failed to read stderr")?;
+                .await
+                .context(Zerr::InternalError)
+                .attach("Failed to read stderr")?;
             stderrs.push(output);
         }
 
@@ -61,7 +64,7 @@ impl<'a> CmdOut<'a> {
 }
 
 // Run the commands return the final stdout:
-pub fn run_cmd<'a>(
+pub async fn run_cmd<'a>(
     config_dir: &Path,
     commands: &'a [String],
     envvars: &[(&str, String)],
@@ -69,18 +72,18 @@ pub fn run_cmd<'a>(
     let mut child_stdouts = vec![];
     let mut child_stderrs = vec![];
     for command in commands {
-        let result = (|| {
+        let result = async {
             let args = shell_words::split(command)
-                .change_context(Zerr::InternalError)
-                .attach_printable_lazy(|| format!("Failed to split command: '{command}'"))?;
+                .context(Zerr::InternalError)
+                .attach_with(|| format!("Failed to split command: '{command}'"))?;
             let first = if let Some(first) = args.first() {
                 first
             } else {
                 return Ok(()); // Skip empty commands
             };
-            // TODO once tokio add kill_on_drop as a fallback.
-            let mut cmd = std::process::Command::new(first);
-            cmd.current_dir(config_dir)
+            let mut cmd = tokio::process::Command::new(first);
+            cmd.kill_on_drop(true)
+                .current_dir(config_dir)
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped());
 
@@ -94,8 +97,8 @@ pub fn run_cmd<'a>(
 
             let mut child = cmd
                 .spawn()
-                .change_context(Zerr::UserCommandError)
-                .attach_printable("Failed with non zero exit code")?;
+                .context(Zerr::UserCommandError)
+                .attach("Failed with non zero exit code")?;
             child_stdouts.push(child.stdout.take().ok_or_else(|| {
                 zerr!(
                     Zerr::InternalError,
@@ -111,7 +114,7 @@ pub fn run_cmd<'a>(
                 )
             })?);
 
-            let status = child.wait().change_context(Zerr::InternalError)?;
+            let status = child.wait().await.context(Zerr::InternalError)?;
             if !status.success() {
                 return Err(zerr!(
                     Zerr::UserCommandError,
@@ -121,18 +124,19 @@ pub fn run_cmd<'a>(
             }
 
             Ok(())
-        })()
-        .attach_printable_lazy(|| format!("Command: '{command}' failed"));
+        }
+        .await
+        .attach_with(|| format!("Command: '{command}' failed"));
 
         // Attach the run command outputs:
         if let Err(mut e) = result {
-            let cmd_out = CmdOut::new(commands, child_stdouts, child_stderrs)?;
+            let cmd_out = CmdOut::new(commands, child_stdouts, child_stderrs).await?;
             for output in cmd_out.iter_formatted_commands_and_outputs() {
-                e = e.attach_printable(output);
+                e = e.attach(output);
             }
             return Err(e);
         }
     }
 
-    CmdOut::new(commands, child_stdouts, child_stderrs)
+    CmdOut::new(commands, child_stdouts, child_stderrs).await
 }

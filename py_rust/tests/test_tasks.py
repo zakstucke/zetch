@@ -2,10 +2,10 @@ import os
 import typing as tp
 
 import pytest
-import zetch
 
 from .helpers import cli
 from .helpers.tmp_file_manager import TmpFileManager
+from .helpers.toml_create import toml_create
 from .helpers.types import InputConfig, Task
 
 
@@ -82,7 +82,7 @@ def test_tasks_valid(
             typ: tasks,
         }
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
 
@@ -144,7 +144,7 @@ def test_tasks_invalid(
 ):
     with TmpFileManager() as manager:
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
         with pytest.raises(ValueError, match=err_expected):
@@ -209,7 +209,7 @@ def test_tasks_various(
 ):
     with TmpFileManager() as manager:
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
 

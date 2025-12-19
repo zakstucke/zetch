@@ -1,33 +1,26 @@
 use std::path::PathBuf;
 
 use clap::{Parser, command};
-use pyo3::prelude::*;
 
 use crate::{coerce::Coerce, prelude::*};
 
 pub static DEFAULT_CONFIG_PATH: &str = "./zetch.config.toml";
 
-/// Get the args from python rather than rust, works better:
-pub fn get_py_args() -> Result<Vec<String>, Report<Zerr>> {
-    Python::with_gil(|py| py.import("sys")?.getattr("argv")?.extract::<Vec<String>>())
-        .change_context(Zerr::InternalError)
-}
-
 // Create the version info string, used in multiple places so need to centralize logic.
 pub fn get_version_info() -> String {
     let inner = || {
-        let py_args = get_py_args()?;
-        let bin_path = py_args
+        let args = std::env::args().collect::<Vec<String>>();
+        let bin_path = args
             .first()
             .ok_or_else(|| {
                 zerr!(
                     Zerr::InternalError,
                     "Failed to get binary path from args: '{:?}'.",
-                    py_args
+                    args
                 )
             })?
             .clone();
-        Ok::<_, error_stack::Report<Zerr>>(format!("{} ({})", env!("CARGO_PKG_VERSION"), bin_path))
+        Ok::<_, rootcause::Report<Zerr>>(format!("{} ({})", env!("CARGO_PKG_VERSION"), bin_path))
     };
     match inner() {
         Ok(s) => s,
@@ -79,6 +72,10 @@ pub enum Command {
 
     /// Initialize the config file in the current directory.
     Init(InitCommand),
+
+    /// Run a command as if it was run directly,
+    /// but with zetch vars as envvars and after rendering all templates.
+    Run(RunCommand),
 
     /// Replace a template matcher with another, e.g. zetch -> zet
     ReplaceMatcher(ReplaceMatcherCommand),
@@ -222,6 +219,16 @@ pub struct DelCommand {
 
 #[derive(Clone, Debug, clap::Parser)]
 pub struct InitCommand {}
+
+#[derive(Clone, Debug, clap::Parser)]
+pub struct RunCommand {
+    #[clap(flatten)]
+    pub render: RenderCommand,
+
+    /// The command to run, e.g. "echo hello world", comes after "--"
+    #[arg(last = true)]
+    pub cmd: Vec<String>,
+}
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum HelpFormat {

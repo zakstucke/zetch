@@ -63,7 +63,7 @@ pub struct CtxCliVar {
 }
 
 impl CtxCliVar {
-    pub fn read(&self, config_path: &Path) -> Result<serde_json::Value, Report<Zerr>> {
+    pub async fn read(&self, config_path: &Path) -> Result<serde_json::Value, Report<Zerr>> {
         let config_dir = config_path.parent().ok_or_else(|| {
             zerr!(
                 Zerr::InternalError,
@@ -72,7 +72,7 @@ impl CtxCliVar {
             )
         })?;
 
-        let cmd_out = run_cmd(config_dir, &self.commands, &[])?;
+        let cmd_out = run_cmd(config_dir, &self.commands, &[]).await?;
         let last_stdout = cmd_out.last_stdout();
 
         // Prevent empty output:
@@ -82,7 +82,7 @@ impl CtxCliVar {
                 "Implicit None. Final cli command returned nothing.",
             );
             for output in cmd_out.iter_formatted_commands_and_outputs() {
-                e = e.attach_printable(output);
+                e = e.attach(output);
             }
             return Err(e);
         }

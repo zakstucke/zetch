@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use nondestructive::yaml::{Separator, ValueMut};
 
 use crate::prelude::*;
@@ -9,20 +11,28 @@ pub enum YamlLoc {
     Index(usize),
 }
 
+impl Display for YamlLoc {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            YamlLoc::Key(key) => write!(f, "{key}"),
+            YamlLoc::Index(index) => write!(f, "{index}"),
+        }
+    }
+}
+
 /// An update that should be applied to a yaml document.
 ///
 /// NOTES:
-/// - Intermediary paths on a deletion should exist, shouldn't call into python if not needed!
-/// - Intermediary paths on puts should be made in individual batch updates, as little logic in python as poss.
+/// - Intermediary paths on a deletion should exist!
+/// - Intermediary paths on puts should be made in individual batch updates.
 pub enum YamlUpdate {
     Delete(Vec<YamlLoc>),
-    // Where the string is a json_str that will be decoded python side.
+    // Where the string is a json string to be deserialized.
     Put(Vec<YamlLoc>, String),
 }
 
-/// TODO rename Delegate batched yaml updates to python ruamel.yaml library.
-pub fn py_modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, Report<Zerr>> {
-    let mut doc = nondestructive::yaml::from_slice(&src).change_context(Zerr::InternalError)?;
+pub fn modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, Report<Zerr>> {
+    let mut doc = nondestructive::yaml::from_slice(&src).context(Zerr::InternalError)?;
 
     for update in updates {
         let path = match &update {
@@ -32,8 +42,10 @@ pub fn py_modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, R
 
         let mut active_node = Some(doc.as_mut());
 
+        let mut traversed_path = vec![];
         for (path_index, field) in path.iter().enumerate() {
             let is_last = path_index == path.len() - 1;
+            traversed_path.push(field.to_string());
 
             match field {
                 YamlLoc::Key(key) => {
@@ -41,30 +53,41 @@ pub fn py_modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, R
                         .take()
                         .expect("Always replaced")
                         .into_mapping_mut()
-                        .ok_or_else(|| zerr!(Zerr::InternalError, "TODO"))?;
+                        .ok_or_else(|| {
+                            zerr!(
+                                Zerr::InternalError,
+                                "{}: expected a mapping",
+                                traversed_path.join(".")
+                            )
+                        })?;
                     if is_last {
                         match &update {
                             YamlUpdate::Delete(_) => {
                                 let existed = mapping.remove(key);
                                 if !existed {
-                                    tracing::warn!("TODO");
+                                    tracing::warn!(
+                                        "{}: key to delete did not exist",
+                                        traversed_path.join(".")
+                                    )
                                 }
                             }
                             YamlUpdate::Put(_, item) => {
                                 let placeholder = mapping.insert(key, Separator::Auto);
                                 build_value(
                                     &serde_json::from_str::<serde_json::Value>(item)
-                                        .change_context(Zerr::InternalError)?,
+                                        .context(Zerr::InternalError)?,
                                     placeholder,
                                 )?;
                             }
                         }
                     } else {
-                        active_node = Some(
-                            mapping
-                                .get_into_mut(key)
-                                .ok_or_else(|| zerr!(Zerr::InternalError, "TODO"))?,
-                        );
+                        active_node = Some(mapping.get_into_mut(key).ok_or_else(|| {
+                            zerr!(
+                                Zerr::InternalError,
+                                "{}: key does not exist",
+                                traversed_path.join(".")
+                            )
+                        })?);
                     }
                 }
                 YamlLoc::Index(index) => {
@@ -72,19 +95,27 @@ pub fn py_modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, R
                         .take()
                         .expect("Always replaced")
                         .into_sequence_mut()
-                        .ok_or_else(|| zerr!(Zerr::InternalError, "TODO"))?;
+                        .ok_or_else(|| {
+                            zerr!(
+                                Zerr::InternalError,
+                                "{}: expected a sequence",
+                                traversed_path.join(".")
+                            )
+                        })?;
                     if is_last {
                         match &update {
                             YamlUpdate::Delete(_) => {
-                                // TODO check index
                                 let existed = sequence.remove(*index);
                                 if !existed {
-                                    tracing::warn!("TODO");
+                                    tracing::warn!(
+                                        "{}: index to delete did not exist",
+                                        traversed_path.join(".")
+                                    )
                                 }
                             }
                             YamlUpdate::Put(_, item) => {
                                 let value_to_put = serde_json::from_str::<serde_json::Value>(item)
-                                    .change_context(Zerr::InternalError)?;
+                                    .context(Zerr::InternalError)?;
                                 // Either replace, or push to end if index is out of bounds:
                                 if let Some(existing) = sequence.get_mut(*index) {
                                     build_value(&value_to_put, existing)?;
@@ -95,11 +126,13 @@ pub fn py_modify_yaml(src: String, updates: Vec<YamlUpdate>) -> Result<String, R
                             }
                         }
                     } else {
-                        active_node = Some(
-                            sequence
-                                .get_into_mut(*index)
-                                .ok_or_else(|| zerr!(Zerr::InternalError, "TODO"))?,
-                        );
+                        active_node = Some(sequence.get_into_mut(*index).ok_or_else(|| {
+                            zerr!(
+                                Zerr::InternalError,
+                                "{}: index does not exist",
+                                traversed_path.join(".")
+                            )
+                        })?);
                     }
                 }
             }

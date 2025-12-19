@@ -27,9 +27,8 @@ impl<'t, 'r> Traversable<'r> for JsonTraverser<'t, 'r> {
         };
 
         let mut jsonified = String::new();
-        fjson::format::write_json_compact(&mut jsonified, &root)
-            .change_context(Zerr::InternalError)?;
-        serde_json::from_str(&jsonified).change_context(Zerr::InternalError)
+        fjson::format::write_json_compact(&mut jsonified, &root).context(Zerr::InternalError)?;
+        serde_json::from_str(&jsonified).context(Zerr::InternalError)
     }
 
     fn array_enter(&self, index: usize) -> Result<(), Report<Zerr>> {
@@ -231,6 +230,6 @@ impl<'t, 'r> Traversable<'r> for JsonTraverser<'t, 'r> {
 }
 
 fn json_str_to_token(json_str: &str) -> Result<ValueToken<'_>, Report<Zerr>> {
-    let root = fjson::ast::parse(json_str).change_context(Zerr::InternalError)?;
+    let root = fjson::ast::parse(json_str).context(Zerr::InternalError)?;
     Ok(root.value.token)
 }

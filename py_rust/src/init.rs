@@ -6,7 +6,7 @@ use crate::{
 };
 
 /// Initialize the config file in the current directory.
-pub fn init(_args: &InitCommand) -> Result<(), Report<Zerr>> {
+pub async fn init(_args: &InitCommand) -> Result<(), Report<Zerr>> {
     // Raise if config file already exists:
     if PathBuf::from(&DEFAULT_CONFIG_PATH).exists() {
         return Err(zerr!(
@@ -20,14 +20,10 @@ pub fn init(_args: &InitCommand) -> Result<(), Report<Zerr>> {
     let gitignore_path = PathBuf::from(".gitignore");
     let gitignore_exists = gitignore_path.exists();
 
-    std::fs::write(DEFAULT_CONFIG_PATH, get_default_conf(gitignore_exists)).map_err(|e| {
-        zerr!(
-            Zerr::InternalError,
-            "Failed to write config file to '{}': '{}'.",
-            DEFAULT_CONFIG_PATH,
-            e
-        )
-    })?;
+    tokio::fs::write(DEFAULT_CONFIG_PATH, get_default_conf(gitignore_exists))
+        .await
+        .context(Zerr::InternalError)
+        .attach_with(|| format!("Failed to write config file to '{DEFAULT_CONFIG_PATH}'",))?;
 
     info!(
         "Successfully wrote config file to '{}'.",

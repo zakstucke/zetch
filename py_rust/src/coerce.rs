@@ -120,7 +120,7 @@ pub fn coerce(value: &Value, c_type: &Option<Coerce>) -> Result<Value, Report<Ze
             },
         };
 
-        result.attach_printable_lazy(|| {
+        result.attach_with(|| {
             format!(
                 "Failed to coerce to type: '{:?}'.\nInput: '{}'",
                 c_type,

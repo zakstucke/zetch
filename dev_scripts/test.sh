@@ -10,7 +10,7 @@ all () {
 
 
     echo "Python Rust..."
-    ./dev_scripts/test.sh py_rust
+    ./dev_scripts/test.sh rust
 
 
     echo "Docs..."
@@ -71,9 +71,9 @@ pyright () {
 }
 
 
-py_rust () {
-    # Build the package up to date in the specific virtualenv:
-    ./dev_scripts/py_rust.sh install_debug ./py_rust/.venv
+rust () {
+    # Install pytest dev reqs:
+    ./dev_scripts/py_rust.sh ensure_venv ./py_rust/.venv
 
     cd py_rust
 
@@ -84,8 +84,8 @@ py_rust () {
         source .venv/bin/activate
     fi
 
-    # Have to specify to compile in debug mode (meaning it will use the install_debug call above)
-    cargo nextest run --cargo-profile dev --all-features
+    cargo nextest run  --all-features
+    cargo build
     python -m pytest $@
 
     deactivate

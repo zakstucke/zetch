@@ -22,12 +22,12 @@ impl<'r> Manager<'r> {
     pub fn new(ft: FileType, file_contents: &'r str) -> Result<Self, Report<Zerr>> {
         let root = match ft {
             FileType::Json => {
-                Root::Json(fjson::ast::parse(file_contents).change_context(Zerr::InternalError)?)
+                Root::Json(fjson::ast::parse(file_contents).context(Zerr::InternalError)?)
             }
             FileType::Toml => {
                 let root = file_contents
                     .parse::<toml_edit::DocumentMut>()
-                    .change_context(Zerr::InternalError)?;
+                    .context(Zerr::InternalError)?;
                 Root::Toml(root)
             }
             FileType::Yaml => Root::Yaml(YamlRoot::new(file_contents)?),
@@ -40,8 +40,7 @@ impl<'r> Manager<'r> {
         match &self.root {
             Root::Json(root) => {
                 let mut jsonified = String::new();
-                fjson::format::write_jsonc(&mut jsonified, root)
-                    .change_context(Zerr::InternalError)?;
+                fjson::format::write_jsonc(&mut jsonified, root).context(Zerr::InternalError)?;
                 Ok(jsonified)
             }
             Root::Toml(root) => Ok(root.to_string()),
