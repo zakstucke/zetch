@@ -13,7 +13,7 @@ description = "In-place, continuous templater"
 colored = '3'
 tracing = "0.1"
 comfy-table = "7.1"
-rootcause = { version = "0.10", features = ["backtrace"] }
+rootcause = { version = "0.12" }
 pyo3 = { version = '0.27', features = ['auto-initialize', 'chrono', 'abi3'] }
 parking_lot = { version = "0.12", features = ['serde', 'deadlock_detection'] }
 strum = { version = '0.27', features = ['derive'] }

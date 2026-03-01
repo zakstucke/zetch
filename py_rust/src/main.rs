@@ -23,9 +23,8 @@ mod var;
 use prelude::*;
 use rootcause::{
     handlers::{AttachmentFormattingPlacement, AttachmentFormattingStyle, FormattingFunction},
-    hooks::formatting_overrides::attachment::{
-        AttachmentFormattingOverride, register_attachment_hook,
-    },
+    hooks::{Hooks, attachment_formatter::AttachmentFormatterHook},
+    markers::Dynamic,
     report_attachment::ReportAttachmentRef,
 };
 
@@ -40,11 +39,10 @@ async fn main() -> Result<(), i32> {
                 match e.current_context() {
                     Zerr::InternalError => {}
                     _ => {
-                        register_attachment_hook::<std::panic::Location, _>(SilenceAttachmentHook);
-                        register_attachment_hook::<
-                            rootcause::hooks::builtin_hooks::backtrace::Backtrace,
-                            _,
-                        >(SilenceAttachmentHook);
+                        Hooks::new()
+                            .attachment_formatter::<std::panic::Location, _>(SilenceAttachmentHook)
+                            .install()
+                            .expect("failed to install hooks");
                     }
                 };
             }
@@ -61,10 +59,10 @@ async fn main() -> Result<(), i32> {
 
 struct SilenceAttachmentHook;
 
-impl<A: 'static> AttachmentFormattingOverride<A> for SilenceAttachmentHook {
+impl<A: 'static> AttachmentFormatterHook<A> for SilenceAttachmentHook {
     fn preferred_formatting_style(
         &self,
-        _attachment: ReportAttachmentRef<'_, dyn Any>,
+        _attachment: ReportAttachmentRef<'_, Dynamic>,
         _report_formatting_function: FormattingFunction,
     ) -> AttachmentFormattingStyle {
         AttachmentFormattingStyle {

@@ -163,7 +163,8 @@ def register_function(fn):
                         extension_path
                     ));
                 }
-                py.import(name).context(Zerr::CustomPyFunctionError)?;
+                py.import(name)
+                    .map_err(|e| zerr!(Zerr::CustomPyFunctionError, "{}", e))?;
                 Ok(())
             })();
 
