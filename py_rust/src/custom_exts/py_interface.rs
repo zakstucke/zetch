@@ -1,15 +1,14 @@
 use std::{
-    collections::{hash_map::Entry, HashMap},
-    ops::Deref,
+    collections::{HashMap, hash_map::Entry},
     path::Path,
 };
 
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use pyo3::{
-    exceptions::PyValueError,
+    ffi::c_str,
     prelude::*,
-    types::{PyDict, PyTuple},
+    types::{PyDict, PyList, PyTuple},
 };
 use pythonize::pythonize;
 
@@ -17,29 +16,6 @@ use crate::{prelude::*, state::State};
 
 static PY_CONTEXT: Lazy<Mutex<Option<PyObject>>> = Lazy::new(Mutex::default);
 static PY_USER_FUNCS: Lazy<Mutex<HashMap<String, PyObject>>> = Lazy::new(Mutex::default);
-
-#[pyfunction]
-#[pyo3(name = "register_function")]
-pub fn py_register_function(py: Python, py_fn: Bound<PyAny>) -> PyResult<()> {
-    match register_py_func(py, py_fn) {
-        Ok(_) => Ok(()),
-        Err(e) => Err(PyValueError::new_err(format!("{e:?}"))),
-    }
-}
-
-/// Get the current context as a Python dictionary to be used in custom user functions.
-#[pyfunction]
-#[pyo3(name = "context")]
-pub fn py_context(py: Python) -> PyResult<PyObject> {
-    let py_ctx = PY_CONTEXT.lock();
-    if let Some(py_ctx) = py_ctx.deref() {
-        Ok(py_ctx.clone_ref(py))
-    } else {
-        Err(PyValueError::new_err(
-            "Context not registered. This should only be called by custom user extensions.",
-        ))
-    }
-}
 
 pub fn load_custom_exts(
     exts: &[String],
@@ -61,19 +37,79 @@ pub fn load_custom_exts(
             ));
         }
 
-        *py_ctx = Some(
-            pythonize(py, &state.ctx)
-                .change_context(Zerr::InternalError)?
-                .into_pyobject(py)
-                .change_context(Zerr::InternalError)?
-                .into(),
-        );
+        let py_ctx_inner = pythonize(py, &state.ctx)
+            .context(Zerr::InternalError)?
+            .into_pyobject(py)
+            .context(Zerr::InternalError)?;
+        *py_ctx = Some(py_ctx_inner.clone().into());
+
+        // Create a custom zetch module in python to hold the context and register function:
+        let zetch_module = PyModule::new(py, "zetch")
+            .context(Zerr::InternalError)?
+            .into_pyobject(py)
+            .context(Zerr::InternalError)?;
+
+        // Create a CONTEXT var that stores py_ctx_inner:
+        zetch_module
+            .setattr("CONTEXT", py_ctx_inner)
+            .context(Zerr::InternalError)?;
+
+        // Empty list to store the user functions before they're processed:
+        zetch_module
+            .setattr("__ZETCH_PY_FNS", PyList::empty(py))
+            .context(Zerr::InternalError)?;
+
+        // Create a context() function that returns zetch.CONTEXT for backwards compatibility,
+        // and the register_function() decorator to register custom functions:
+        let py_callback_fns = PyModule::from_code(
+            py,
+            c_str!(
+                r#"
+def context():
+    import zetch
+    return zetch.CONTEXT
+
+def register_function(fn):
+    import zetch
+    zetch.__ZETCH_PY_FNS.append(fn)
+"#
+            ),
+            c_str!("zetch_callback_fns.py"),
+            c_str!("zetch_callback_fns"),
+        )
+        .context(Zerr::InternalError)?;
+        zetch_module
+            .setattr(
+                "context",
+                py_callback_fns
+                    .getattr("context")
+                    .context(Zerr::InternalError)?,
+            )
+            .context(Zerr::InternalError)?;
+        zetch_module
+            .setattr(
+                "register_function",
+                py_callback_fns
+                    .getattr("register_function")
+                    .context(Zerr::InternalError)?,
+            )
+            .context(Zerr::InternalError)?;
+
+        // Add zetch to sys.modules so usable from scripts:
+        let sys_modules = py
+            .import("sys")
+            .context(Zerr::InternalError)?
+            .getattr("modules")
+            .context(Zerr::InternalError)?;
+        sys_modules
+            .set_item("zetch", zetch_module.clone())
+            .context(Zerr::InternalError)?;
 
         let syspath_src = py
             .import("sys")
-            .change_context(Zerr::InternalError)?
+            .context(Zerr::InternalError)?
             .getattr("path")
-            .change_context(Zerr::InternalError)?;
+            .context(Zerr::InternalError)?;
         let syspath = syspath_src.downcast().map_err(|e| {
             zerr!(
                 Zerr::InternalError,
@@ -110,8 +146,15 @@ pub fn load_custom_exts(
                         )
                     })?;
                 syspath
-                    .insert(0, parent)
-                    .change_context(Zerr::InternalError)?;
+                    .insert(
+                        0,
+                        parent
+                            .canonicalize() // This was needed to fix after migrating from 0.23 weirdly
+                            .context(Zerr::InternalError)?
+                            .to_str()
+                            .unwrap(),
+                    )
+                    .context(Zerr::InternalError)?;
                 // confirm the file exists:
                 if !path.exists() {
                     return Err(zerr!(
@@ -120,19 +163,37 @@ pub fn load_custom_exts(
                         extension_path
                     ));
                 }
-                // PyModule::import(py, extension_path).change_context(Zerr::InternalError)?;
-                py.import(name).change_context(Zerr::InternalError)?;
+                py.import(name)
+                    .map_err(|e| zerr!(Zerr::CustomPyFunctionError, "{}", e))?;
                 Ok(())
             })();
 
             if result.is_err() {
-                return result.attach_printable_lazy(|| {
+                return result.attach_with(|| {
                     format!("Failed to import custom extension '{extension_path}'.")
                 });
             }
         }
 
-        Ok::<_, error_stack::Report<Zerr>>(())
+        // Process all the registered custom functions:
+        let py_fns_src = zetch_module
+            .getattr("__ZETCH_PY_FNS")
+            .context(Zerr::InternalError)?;
+        let py_fns = py_fns_src
+            .downcast::<PyList>()
+            .map_err(|e| {
+                zerr!(
+                    Zerr::InternalError,
+                    "Failed to get __ZETCH_PY_FNS from zetch module: '{}'",
+                    e
+                )
+            })
+            .context(Zerr::InternalError)?;
+        for py_fn in py_fns.iter() {
+            register_py_func(py, py_fn.clone())?;
+        }
+
+        Ok::<_, rootcause::Report<Zerr>>(())
     })?;
 
     // Extra the loaded user funcs, this fn is checked to only run once. So no need to clone and maintain global var.
@@ -148,8 +209,8 @@ pub fn mini_values_to_py_params(
     let mut kwargs: HashMap<String, minijinja::Value> = HashMap::new();
     for value in values.iter() {
         if value.is_kwargs() {
-            for key in value.try_iter().change_context(Zerr::InternalError)? {
-                let kwarg_val = value.get_item(&key).change_context(Zerr::InternalError)?;
+            for key in value.try_iter().context(Zerr::InternalError)? {
+                let kwarg_val = value.get_item(&key).context(Zerr::InternalError)?;
                 kwargs.insert(key.into(), kwarg_val);
             }
         } else {
@@ -161,21 +222,20 @@ pub fn mini_values_to_py_params(
         py,
         args.into_iter()
             .map(|v| {
-                let py_val = pythonize(py, v).change_context(Zerr::InternalError)?;
+                let py_val = pythonize(py, v).context(Zerr::InternalError)?;
                 Ok(py_val)
             })
             .collect::<Result<Vec<_>, Report<Zerr>>>()?,
     )
-    .change_context(Zerr::InternalError)?;
+    .context(Zerr::InternalError)?;
 
     let py_kwargs = match kwargs.is_empty() {
         true => Ok::<_, Report<Zerr>>(None),
         false => {
             let dic = PyDict::new(py);
             for (key, value) in kwargs {
-                let py_val = pythonize(py, &value).change_context(Zerr::InternalError)?;
-                dic.set_item(key, py_val)
-                    .change_context(Zerr::InternalError)?;
+                let py_val = pythonize(py, &value).context(Zerr::InternalError)?;
+                dic.set_item(key, py_val).context(Zerr::InternalError)?;
             }
             Ok(Some(dic))
         }
@@ -190,7 +250,7 @@ fn register_py_func(py: Python, py_fn: Bound<PyAny>) -> Result<(), Report<Zerr>>
         let fn_name = py_fn.getattr("__name__")?.extract::<String>()?;
         Ok((module_name, fn_name))
     })()
-    .change_context(Zerr::InternalError)?;
+    .context(Zerr::InternalError)?;
 
     debug!("Registering custom function: '{}.{}'", module_name, fn_name);
 
@@ -208,12 +268,7 @@ fn register_py_func(py: Python, py_fn: Bound<PyAny>) -> Result<(), Report<Zerr>>
 
     // Raise error if something with the same name already registered:
     if let Entry::Vacant(e) = func_store.entry(fn_name.clone()) {
-        e.insert(
-            py_fn
-                .into_pyobject(py)
-                .change_context(Zerr::InternalError)?
-                .into(),
-        );
+        e.insert(py_fn.into_pyobject(py).context(Zerr::InternalError)?.into());
     } else {
         return Err(zerr!(
             Zerr::CustomPyFunctionError,

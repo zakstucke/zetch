@@ -1,19 +1,15 @@
-use super::{
-    filetype::FileType, langs, source::Source, traverser::TravNode, utils::raise_invalid_path,
-};
-use crate::{args::DelCommand, prelude::*};
+use super::{filetype::FileType, langs, traverser::TravNode, utils::raise_invalid_path};
+use crate::prelude::*;
 
 /// Handle deletions.
 ///
 /// Note the file should already be checked to be valid for the given type and so the initial load should raise InternalError if it fails (aka it shouldn't fail.)
 pub fn handle_delete(
-    _fargs: &DelCommand,
     path: &[&str],
     ft: FileType,
-    file_contents: String,
-    source: Source,
-) -> Result<(), Report<Zerr>> {
-    let mut manager = langs::Manager::new(ft, &file_contents)?;
+    file_contents: &str,
+) -> Result<Option<String>, Report<Zerr>> {
+    let mut manager = langs::Manager::new(ft, file_contents)?;
 
     // To reaccess root to compile, need to drop traverser, hence block:
     {
@@ -27,7 +23,7 @@ pub fn handle_delete(
                     let index = trav.key_as_index(key)?;
                     // Silently exit if out of bounds on delete (don't want to modify file or error):
                     if index >= trav.array_len()? {
-                        return Ok(());
+                        return Ok(None);
                     }
                     if is_last {
                         trav.array_delete_index(index)?;
@@ -38,7 +34,7 @@ pub fn handle_delete(
                 TravNode::Object => {
                     // Silently exit if already missing on delete (don't want to modify file or error):
                     if !trav.object_key_exists(key)? {
-                        return Ok(());
+                        return Ok(None);
                     }
                     if is_last {
                         trav.object_delete_key(key)?;
@@ -51,7 +47,7 @@ pub fn handle_delete(
                         path,
                         path.len() - 1,
                         trav.active_as_serde()?
-                    ))
+                    ));
                 }
             }
         }
@@ -59,8 +55,5 @@ pub fn handle_delete(
         trav.finish()?;
     };
 
-    // Rewrite the file:
-    source.write(&manager.rewrite()?)?;
-
-    Ok(())
+    Ok(Some(manager.rewrite()?))
 }

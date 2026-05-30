@@ -3,12 +3,11 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use error_stack::{Report, ResultExt};
 use parking_lot::Mutex;
+use rootcause::prelude::*;
 use tracing::warn;
 
 use super::format_duration;
-use crate::utils::AnyErr;
 
 /// A global time recorder, used by the timeit! macro.
 pub static GLOBAL_TIME_RECORDER: LazyLock<TimeRecorder> = LazyLock::new(TimeRecorder::new);
@@ -93,22 +92,39 @@ impl TimeRecorder {
         res
     }
 
+    /// Time a block of code and log to the time recorder.
+    pub async fn timeit_async<R>(&self, description: &str, fut: impl Future<Output = R>) -> R {
+        let now = std::time::Instant::now();
+        let res = fut.await;
+        let elapsed = now.elapsed();
+
+        if let Some(mut logs) = self.logs.try_lock() {
+            logs.add_log(description, elapsed);
+        } else {
+            warn!(
+                "Failed to acquire logs lock, skipping timeit logging. Tried to log '{}' with '{}' elapsed.",
+                description,
+                format_duration(elapsed)
+            );
+        }
+
+        res
+    }
+
     /// Using from creation time rather than the specific durations recorded, to be sure to cover everything.
-    pub fn total_elapsed(&self) -> Result<std::time::Duration, Report<AnyErr>> {
-        (chrono::Utc::now() - self.start)
-            .to_std()
-            .change_context(AnyErr)
+    pub fn total_elapsed(&self) -> Result<std::time::Duration, Report> {
+        Ok((chrono::Utc::now() - self.start).to_std()?)
     }
 
     /// Format the logs in a verbose, table format.
-    pub fn format_verbose(&self) -> Result<String, Report<AnyErr>> {
+    pub fn format_verbose(&self) -> Result<String, Report> {
         use comfy_table::*;
 
         // Printing should only happen at the end synchronously, shouldn't fail to acquire:
         let logs = self
             .logs
             .try_lock()
-            .ok_or_else(|| Report::new(AnyErr).attach_printable("Failed to acquire logs."))?;
+            .ok_or_else(|| report!("Failed to acquire logs."))?;
 
         let mut table = Table::new();
         table
@@ -126,10 +142,9 @@ impl TimeRecorder {
         ]);
 
         // Centralize the time column:
-        let time_column = table.column_mut(1).ok_or_else(|| {
-            Report::new(AnyErr)
-                .attach_printable("Failed to get second column of time recorder table")
-        })?;
+        let time_column = table
+            .column_mut(1)
+            .ok_or_else(|| report!("Failed to get second column of time recorder table"))?;
         time_column.set_cell_alignment(CellAlignment::Center);
 
         Ok(table.to_string())

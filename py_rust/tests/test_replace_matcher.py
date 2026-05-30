@@ -29,7 +29,7 @@ def test_replace_matcher(
         def run(stdin: tp.Optional[str]):
             cli.run(
                 [
-                    "zetch",
+                    cli.binary_path(),
                     "replace-matcher",
                     old_matcher,
                     new_matcher,

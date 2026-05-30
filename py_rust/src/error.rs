@@ -1,4 +1,3 @@
-use error_stack::Context;
 use strum::Display;
 
 /// All errors propagated through the system, everything other than InternalError should be a user problem.
@@ -41,7 +40,7 @@ pub enum Zerr {
     InternalError,
 }
 
-impl Context for Zerr {}
+impl core::error::Error for Zerr {}
 
 /// A macro for building `Report<Zerr>` objects with string context easily.
 ///
@@ -49,22 +48,22 @@ impl Context for Zerr {}
 #[macro_export]
 macro_rules! zerr {
     ($zerr_varient:expr) => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
         Report::new($zerr_varient)
     }};
     ($zerr_varient:expr, $str:expr) => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
-        Report::new($zerr_varient).attach_printable($str)
+        Report::new($zerr_varient).attach($str)
     }};
     ($zerr_varient:expr, $str:expr, $($arg:expr),*) => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
-        Report::new($zerr_varient).attach_printable(format!($str, $($arg),*))
+        Report::new($zerr_varient).attach(format!($str, $($arg),*))
     }};
 }
 
@@ -74,23 +73,23 @@ macro_rules! zerr {
 #[macro_export]
 macro_rules! zerr_int {
     () => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
         Report::new(Zerr::InternalError)
     }};
 
     ($str:expr) => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
-        Report::new(Zerr::InternalError).attach_printable($str)
+        Report::new(Zerr::InternalError).attach($str)
     }};
 
     ($str:expr, $($arg:expr),*) => {{
-        use error_stack::Report;
+        use rootcause::Report;
         use $crate::error::Zerr;
 
-        Report::new(Zerr::InternalError).attach_printable(format!($str, $($arg),*))
+        Report::new(Zerr::InternalError).attach(format!($str, $($arg),*))
     }};
 }

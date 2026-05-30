@@ -2,10 +2,10 @@ import os
 import typing as tp
 
 import pytest
-import zetch
 
 from .helpers import cli
 from .helpers.tmp_file_manager import TmpFileManager
+from .helpers.toml_create import toml_create
 from .helpers.types import InputConfig, Task
 
 
@@ -22,7 +22,7 @@ def check_file(filepath: str, content: str):
             (
                 f"basic_{typ}",
                 typ,
-                [{"commands": ["echo hello > file.txt"]}],
+                [{"commands": ["bash -c 'echo hello > file.txt'"]}],
                 {},
                 lambda man: lambda: check_file(os.path.join(man.root_dir, "file.txt"), "hello"),
             )
@@ -36,8 +36,8 @@ def check_file(filepath: str, content: str):
                 [
                     {
                         "commands": [
-                            'echo \'{"ree": "bar"}\' > file.json',
-                            "zetch put file.json value $(zetch read file.json ree)",
+                            'bash -c \'echo {\\"ree\\": \\"bar\\"} > file.json\'',
+                            "bash -c 'zetch put file.json value $(zetch read file.json ree)'",
                             "zetch del file.json ree",
                         ]
                     }
@@ -56,8 +56,8 @@ def check_file(filepath: str, content: str):
             [
                 {
                     "commands": [
-                        'echo "{}" > file.json',
-                        "zetch put file.json value $(zetch var FOO)",
+                        "bash -c 'echo \"{}\" > file.json'",
+                        "bash -c 'zetch put file.json value $(zetch var FOO)'",
                     ]
                 }
             ],
@@ -82,7 +82,7 @@ def test_tasks_valid(
             typ: tasks,
         }
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
 
@@ -123,9 +123,9 @@ def test_tasks_valid(
                     "tasks": {
                         "pre": [
                             {
-                                "commands": ["echo foo && false", "echo bar"]
+                                "commands": ["bash -c 'echo foo && false'", "echo bar"]
                                 if in_middle
-                                else ["echo foo", "echo bar && false"],
+                                else ["echo foo", "bash -c 'echo bar && false'"],
                             }
                         ]
                     }
@@ -144,7 +144,7 @@ def test_tasks_invalid(
 ):
     with TmpFileManager() as manager:
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
         with pytest.raises(ValueError, match=err_expected):
@@ -171,7 +171,7 @@ def test_tasks_invalid(
                         {
                             "commands": [
                                 "zetch var FOO",
-                                'echo \'{"ree": "randomo"}\' > file.json',
+                                'bash -c \'echo {\\"ree\\": \\"randomo\\"} > file.json\'',
                                 "zetch read file.json ree",
                                 "zetch put file.json value bar",
                                 "zetch del file.json ree",
@@ -209,7 +209,7 @@ def test_tasks_various(
 ):
     with TmpFileManager() as manager:
         conf_file = manager.tmpfile(
-            zetch._toml_create(config),
+            toml_create(config),
             full_name="zetch.config.toml",
         )
 

@@ -52,7 +52,7 @@ impl Source {
                 .ok_or_else(|| zerr!(Zerr::InternalError, "Source should only be read once!"))?),
             Self::File(p) => {
                 // Read from file:
-                std::fs::read_to_string(p).change_context(Zerr::InternalError)
+                std::fs::read_to_string(p).context(Zerr::InternalError)
             }
         }
     }
@@ -67,7 +67,7 @@ impl Source {
             }
             Self::File(p) => {
                 // Write to file:
-                std::fs::write(p, contents).change_context(Zerr::InternalError)?;
+                std::fs::write(p, contents).context(Zerr::InternalError)?;
             }
         }
         Ok(())

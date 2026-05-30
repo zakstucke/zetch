@@ -76,7 +76,7 @@ def test_file_cmd_inference(
         else:
             filepath = fn_or_contents
 
-        result = cli.run(["zetch", "read", str(filepath), *args])
+        result = cli.run([cli.binary_path(), "read", str(filepath), *args])
 
         assert result == stdout_expected
 

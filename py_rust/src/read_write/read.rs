@@ -1,19 +1,19 @@
 use super::{filetype::FileType, langs, traverser::TravNode, utils::raise_invalid_path};
-use crate::{
-    args::{ReadCommand, ReadOutputFormat},
-    prelude::*,
-};
+use crate::prelude::*;
 
 /// Handle reads prints the result to stdout in the user specified format.
 ///
 /// Note the file should already be checked to be valid for the given type and so the initial load should raise InternalError if it fails (aka it shouldn't fail.)
-pub fn handle_read(
-    fargs: &ReadCommand,
-    path: &[&str],
+pub fn handle_read<S: AsRef<str>>(
+    path: impl IntoIterator<Item = S>,
     ft: FileType,
-    file_contents: String,
-) -> Result<(), Report<Zerr>> {
-    let mut manager = langs::Manager::new(ft, &file_contents)?;
+    file_contents: &str,
+) -> Result<serde_json::Value, Report<Zerr>> {
+    let path = path
+        .into_iter()
+        .map(|s| s.as_ref().to_string())
+        .collect::<Vec<_>>();
+    let mut manager = langs::Manager::new(ft, file_contents)?;
 
     let trav = manager.traverser()?;
 
@@ -25,7 +25,7 @@ pub fn handle_read(
                 if index >= trav.array_len()? {
                     return Err(
                         raise_invalid_path!(path, path.len() - 1, trav.active_as_serde()?)
-                            .attach_printable(format!("Array index '{key}' is out of bounds.")),
+                            .attach(format!("Array index '{key}' is out of bounds.")),
                     );
                 }
 
@@ -35,7 +35,7 @@ pub fn handle_read(
                 if !trav.object_key_exists(key)? {
                     return Err(
                         raise_invalid_path!(path, path.len() - 1, trav.active_as_serde()?)
-                            .attach_printable(format!("Object key '{key}' does not exist.")),
+                            .attach(format!("Object key '{key}' does not exist.")),
                     );
                 }
                 trav.object_enter(key)?;
@@ -45,7 +45,7 @@ pub fn handle_read(
                     path,
                     path.len() - 1,
                     trav.active_as_serde()?
-                ))
+                ));
             }
         }
     }
@@ -54,20 +54,5 @@ pub fn handle_read(
 
     trav.finish()?;
 
-    // Handle different output formats:
-    match fargs.output {
-        ReadOutputFormat::Raw => match as_serde {
-            serde_json::Value::String(s) => println!("{s}"),
-            as_serde => println!(
-                "{}",
-                serde_json::to_string(&as_serde).change_context(Zerr::InternalError)?
-            ),
-        },
-        ReadOutputFormat::Json => println!(
-            "{}",
-            serde_json::to_string(&as_serde).change_context(Zerr::InternalError)?
-        ),
-    }
-
-    Ok(())
+    Ok(as_serde)
 }

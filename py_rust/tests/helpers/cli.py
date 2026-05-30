@@ -13,6 +13,11 @@ class RenderResult(tp.TypedDict):
     stdout: str
 
 
+def binary_path() -> str:
+    """Return the path to the zetch binary, relative to this file."""
+    return str(pathlib.Path(__file__).parent.parent.parent / "target" / "debug" / "zetch")
+
+
 def render(
     root: tp.Union[str, pathlib.Path],
     config_file: tp.Optional[tp.Union[str, "os.PathLike[str]"]] = None,
@@ -20,7 +25,7 @@ def render(
     verbose: bool = False,
     extra_args: tp.Optional["list[str]"] = None,
 ) -> RenderResult:
-    args = ["zetch", "--debug", root]
+    args = [binary_path(), "--debug", root]
 
     if config_file is not None:
         args += ["--config", str(config_file)]
@@ -50,7 +55,7 @@ def render(
 
 
 def init(root: tp.Union[str, pathlib.Path]):
-    args = ["zetch", "init"]
+    args = [binary_path(), "init"]
     p1 = subprocess.run(args, capture_output=True, text=True, cwd=root)
     total_output = f"{p1.stdout}\n{p1.stderr}".strip()
     if p1.returncode != 0:

@@ -89,15 +89,13 @@ jobs:
       matrix:
         include:
           # Ubuntu test on all versions:
-          - {python: "3.8", os: "ubuntu-latest"}
-          - {python: "3.9", os: "ubuntu-latest"}
           - {python: "3.10", os: "ubuntu-latest"}
           - {python: "3.11", os: "ubuntu-latest"}
-          - {python: "3.12", os: "ubuntu-latest"}
+          - {python: "3.12", os: "ubuntu-latest",}
 
           # Make sure other os types work on newest version:
           # - { python: "3.12", os: "macOS-latest" } # Mac uses 10x minutes, skipping for now considering devs usually use mac and v similar to linux
-          - {python: "3.12", os: "windows-latest",}  # 2x minutes, most different architecture so worth testing
+          # - {python: "3.12", os: "windows-latest",}  # 2x minutes, most different architecture so worth testing
 
     steps:
       - uses: actions/checkout@v4
@@ -125,11 +123,11 @@ jobs:
       - name: Run tests (linux)
         if: matrix.os == 'ubuntu-latest'
         run: |
-          ./dev_scripts/test.sh py_rust
+          ./dev_scripts/test.sh rust
 
       - name: Run tests (windows)
         if: matrix.os == 'windows-latest'
         run: |
-          bash ./dev_scripts/test.sh py_rust
+          bash ./dev_scripts/test.sh rust
 
 

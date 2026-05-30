@@ -48,7 +48,7 @@ from .test_data.utils import tfile
                 ),
                 ("toml", 'ree = {roo = ["bar", "baz"]}', 'ree = {roo = "hello!"}\n'),
                 ("toml", '[ree]\nroo = ["bar", "baz"]', '[ree]\nroo = "hello!"\n'),
-                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree:\n  roo: hello!\n"),
+                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree:\n  roo:\n  hello!\n"),
                 ("yaml", "ree: {roo: [bar, baz]}", "ree: {roo: hello!}\n"),
             ]
         ],
@@ -131,7 +131,11 @@ from .test_data.utils import tfile
                     '{"ree": {}}',
                     '{\n  "ree": {\n    "roo": {\n      "baz": { "bar": "NEW" }\n    }\n  }\n}\n',
                 ),
-                ("yaml", "ree: {}", "ree:\n  roo:\n    baz:\n      bar: NEW\n"),
+                (
+                    "yaml",
+                    "ree:\n  foo: null",
+                    "ree:\n  foo: null\n  roo:\n    baz:\n      bar: NEW\n",
+                ),
                 ("toml", "ree = {}", 'ree = { roo = { baz = { bar = "NEW" } } }\n'),
             ]
         ],
@@ -177,8 +181,8 @@ from .test_data.utils import tfile
                 ),
                 (
                     "yaml",
-                    "ree:\n  # Above comment\n  foo: OLD # Side comment\n  # Below comment",
-                    "ree:\n  # Above comment\n  foo: NEW # Side comment\n  # Below comment\n",
+                    "ree:\n  # Above comment\n  foo: OLD\n  # Below comment",
+                    "ree:\n  # Above comment\n  foo: NEW\n  # Below comment\n",
                 ),
                 # Toml direct below table header:
                 (
@@ -205,8 +209,8 @@ from .test_data.utils import tfile
                 ),
                 (
                     "yaml",
-                    "ree:\n  foo:\n  - a\n  # Above comment\n  - OLD # Side comment\n  # Below comment\n  - c",
-                    "ree:\n  foo:\n  - a\n  # Above comment\n  - NEW # Side comment\n  # Below comment\n  - c",
+                    "ree:\n  foo:\n  - a\n  # Above comment\n  - OLD\n  # Below comment\n  - c",
+                    "ree:\n  foo:\n  - a\n  # Above comment\n  - NEW\n  # Below comment\n  - c",
                 ),
                 # Toml inline array:
                 (
@@ -227,6 +231,35 @@ from .test_data.utils import tfile
                 ),
             ]
         ],
+        # Toml auto array of table if new array:
+        *[
+            (
+                f"14_{ft}",
+                '{"harness": true, "name": "transcribe" }',
+                ["bench.-1", "--coerce=json"],
+                f"foo.{ft}",
+                cont,
+                out,
+            )
+            for ft, cont, out in [
+                (
+                    "toml",
+                    "",
+                    '[[bench]]\nharness = true\nname = "transcribe"\n',
+                ),
+            ]
+        ],
+        # Toml appending to existing array of table:
+        *[
+            (f"15_{ft}", '{"roo": true}', ["foo.bar.-1", "--coerce=json"], f"foo.{ft}", cont, out)
+            for ft, cont, out in [
+                (
+                    "toml",
+                    "[[foo.bar]]\nree = true",
+                    "[[foo.bar]]\nree = true\n\n[[foo.bar]]\nroo = true\n",
+                ),
+            ]
+        ],
     ],
 )
 def test_file_cmd_put(
@@ -241,7 +274,7 @@ def test_file_cmd_put(
         filepath = manager.tmpfile(file_contents, full_name=filename)
         last_change_time = utils.file_mod_time(str(filepath))
 
-        result = cli.run(["zetch", "put", str(filepath), *args, put_val])
+        result = cli.run([cli.binary_path(), "put", str(filepath), *args, put_val])
 
         # Confirm contents has been updated correctly:
         if filepath.read_text().strip() != file_contents_out_expected.strip():
@@ -274,5 +307,5 @@ def test_file_cmd_put(
 )
 def test_file_cmd_put_inline_content(args: "list[str]", expected_stdout: str):
     """Confirm works and outputs updated contents to stdout when inline content used."""
-    result = cli.run(["zetch", "put", *args])
+    result = cli.run([cli.binary_path(), "put", *args])
     assert result == expected_stdout

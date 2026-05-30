@@ -46,7 +46,7 @@ impl Config {
     }
 
     pub fn from_toml(config_path: &Path) -> Result<Self, Report<Zerr>> {
-        Config::from_toml_inner(config_path).attach_printable_lazy(|| {
+        Config::from_toml_inner(config_path).attach_with(|| {
             format!(
                 "Error reading config file from '{}'.",
                 config_path.display()
@@ -65,7 +65,7 @@ impl Config {
                     Zerr::ConfigInvalid,
                     "Invalid toml formatting: '{}'.",
                     e
-                ))
+                ));
             }
         };
 
@@ -74,8 +74,7 @@ impl Config {
         super::validate::pre_validate(&json)?;
 
         // Now deserialize after validation:
-        let mut config: Config =
-            serde_json::from_value(json).change_context(Zerr::InternalError)?;
+        let mut config: Config = serde_json::from_value(json).context(Zerr::InternalError)?;
 
         super::validate::post_validate(&mut config, config_path)?;
 
@@ -87,7 +86,7 @@ impl Config {
 ///
 /// E.g. currently just updates the schema directive if needs changing.
 fn autoupdate(config_path: &Path) -> Result<String, Report<Zerr>> {
-    let mut contents = fs::read_to_string(config_path).change_context(Zerr::InternalError)?;
+    let mut contents = fs::read_to_string(config_path).context(Zerr::InternalError)?;
     let mut updated = false;
 
     // Handle the schema directive:
@@ -98,7 +97,7 @@ fn autoupdate(config_path: &Path) -> Result<String, Report<Zerr>> {
     }
 
     if updated {
-        fs::write(config_path, &contents).change_context(Zerr::InternalError)?;
+        fs::write(config_path, &contents).context(Zerr::InternalError)?;
     }
 
     Ok(contents)

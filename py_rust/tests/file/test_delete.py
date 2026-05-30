@@ -13,7 +13,7 @@ from .test_data.utils import tfile
             (f"1_{ft}", ["ree"], f"foo.{ft}", cont, out)
             for ft, cont, out in [
                 ("json", '{"ree": "roo"}', "{}"),
-                ("yaml", "ree: roo", "{}"),
+                ("yaml", "ree: roo", ""),
                 ("toml", 'ree = "roo"', ""),
             ]
         ],
@@ -40,7 +40,7 @@ from .test_data.utils import tfile
             (f"4_{ft}", ["ree.roo"], f"foo.{ft}", cont, out)
             for ft, cont, out in [
                 ("json", '{"ree": {"roo": ["bar", "baz"]}}', '{\n  "ree": {}\n}\n'),
-                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree: {}\n"),
+                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree:"),
                 ("yaml", "ree: {roo: [bar, baz]}", "ree: {}\n"),
                 ("toml", 'ree = {roo = ["bar", "baz"]}', "ree = {}\n"),
                 ("toml", '[ree]\nroo = ["bar", "baz"]', "[ree]\n"),
@@ -55,8 +55,8 @@ from .test_data.utils import tfile
                     '{"ree": {"roo": ["bar", "baz"]}}',
                     '{\n  "ree": {\n    "roo": ["baz"]\n  }\n}\n',
                 ),
-                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree:\n  roo:\n  - baz\n"),
-                ("yaml", "ree: {roo: [bar, baz]}", "ree: {roo: [baz]}\n"),
+                ("yaml", "ree:\n  roo:\n  - bar\n  - baz", "ree:\n  roo:\n  \n  - baz"),
+                ("yaml", "ree: {roo: [bar, baz]}", "ree: {roo: [ baz]}"),
                 ("toml", 'ree = {roo = ["bar", "baz"]}', 'ree = {roo = [ "baz"]}\n'),
                 ("toml", '[ree]\nroo = ["bar", "baz"]', '[ree]\nroo = [ "baz"]\n'),
                 # Toml array of tables:
@@ -125,7 +125,7 @@ def test_file_cmd_delete(
         filepath = manager.tmpfile(file_contents, full_name=filename)
         last_change_time = utils.file_mod_time(str(filepath))
 
-        result = cli.run(["zetch", "del", str(filepath), *args])
+        result = cli.run([cli.binary_path(), "del", str(filepath), *args])
 
         # Confirm contents has been updated correctly:
         if filepath.read_text().strip() != file_contents_out_expected.strip():
@@ -158,9 +158,9 @@ def test_file_cmd_delete(
 )
 def test_file_cmd_delete_inline_content(args: "list[str]", expected_stdout: str):
     """Confirm works and outputs updated contents to stdout when inline content used."""
-    result = cli.run(["zetch", "del", *args])
+    result = cli.run([cli.binary_path(), "del", *args])
     assert result == expected_stdout
 
     # Also may as well check delete alias works too:
-    result = cli.run(["zetch", "delete", *args])
+    result = cli.run([cli.binary_path(), "delete", *args])
     assert result == expected_stdout

@@ -1,9 +1,9 @@
-mod delete;
+pub mod delete;
 mod entry;
-mod filetype;
+pub mod filetype;
 mod langs;
-mod put;
-mod read;
+pub mod put;
+pub mod read;
 mod source;
 mod traverser;
 mod utils;

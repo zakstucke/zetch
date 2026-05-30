@@ -1,6 +1,6 @@
 mod json;
 mod manager;
-mod py_yaml;
+mod modify_yaml;
 mod toml;
 mod yaml;
 

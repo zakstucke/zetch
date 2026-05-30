@@ -1,4 +1,8 @@
-use tokio::{signal, sync::mpsc};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    signal,
+    sync::mpsc,
+};
 
 use crate::prelude::*;
 
@@ -7,11 +11,13 @@ struct InteractiveStdin {
 }
 
 impl InteractiveStdin {
-    fn new() -> Self {
+    async fn new() -> Self {
         let (send, recv) = mpsc::channel(16);
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lines() {
-                if send.blocking_send(line).is_err() {
+        tokio::spawn(async move {
+            let stdin = BufReader::new(tokio::io::stdin());
+            let mut lines = stdin.lines();
+            while let Some(line) = lines.next_line().await.transpose() {
+                if send.send(line).await.is_err() {
                     return;
                 }
             }
@@ -34,7 +40,7 @@ pub async fn confirm(prompt: &str) -> Result<bool, Report<Zerr>> {
         println!("\n{prompt} Enter 'y' to confirm, 'n' to decline.");
 
         let shutdown = signal::ctrl_c();
-        let mut stdin = InteractiveStdin::new();
+        let mut stdin = InteractiveStdin::new().await;
 
         tokio::select! {
             _ = shutdown => {
@@ -42,9 +48,9 @@ pub async fn confirm(prompt: &str) -> Result<bool, Report<Zerr>> {
             }
 
             res = stdin.next_line() => {
-                if let Some(line) = res.change_context(Zerr::InternalError)? {
+                if let Some(line) = res.context(Zerr::InternalError)? {
                     match line.as_str() {
-                        "y" | "Y" | "yes" | "Yes" | "YES" => break Ok::<_, error_stack::Report<Zerr>>(true),
+                        "y" | "Y" | "yes" | "Yes" | "YES" => break Ok::<_, rootcause::Report<Zerr>>(true),
                         "n" | "N" | "no" | "No" | "NO" => break Ok(false),
                         _ => {
                             continue;
@@ -56,12 +62,4 @@ pub async fn confirm(prompt: &str) -> Result<bool, Report<Zerr>> {
             }
         }
     }
-}
-
-pub fn sync_confirm(prompt: &str) -> Result<bool, Report<Zerr>> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .change_context(Zerr::InternalError)?
-        .block_on(async { confirm(prompt).await.change_context(Zerr::InternalError) })
 }

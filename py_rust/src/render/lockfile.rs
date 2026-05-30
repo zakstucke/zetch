@@ -4,7 +4,7 @@ use std::{
     path::PathBuf,
 };
 
-use sha2::{digest::generic_array::GenericArray, Digest, Sha256};
+use sha2::{Digest, Sha256, digest::generic_array::GenericArray};
 use tracing::{debug, warn};
 
 use super::template;
@@ -167,7 +167,7 @@ impl Lockfile {
                 .insert(template.rel_path.clone(), hashed);
 
             // Write the compiled file:
-            fs::write(template.out_path.clone(), compiled).change_context(Zerr::InternalError)?;
+            fs::write(template.out_path.clone(), compiled).context(Zerr::InternalError)?;
         }
 
         self.seen_template_paths.insert(template.rel_path.clone());
@@ -196,9 +196,9 @@ impl Lockfile {
             debug!("Writing updated lockfile to '{}'", self.filepath.display());
             fs::write(
                 &self.filepath,
-                serde_json::to_string_pretty(&self.contents).change_context(Zerr::InternalError)?,
+                serde_json::to_string_pretty(&self.contents).context(Zerr::InternalError)?,
             )
-            .change_context(Zerr::InternalError)?;
+            .context(Zerr::InternalError)?;
         }
 
         Ok(())

@@ -7,7 +7,7 @@ macro_rules! raise_invalid_path {
             $path[$cur_index],
             $path[..$cur_index].join(".")
         )
-        .attach_printable($parent)
+        .attach($parent)
     };
 }
 

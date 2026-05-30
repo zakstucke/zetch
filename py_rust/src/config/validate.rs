@@ -14,14 +14,14 @@ pub fn pre_validate(value: &serde_json::Value) -> Result<(), Report<Zerr>> {
     if !state.is_strictly_valid() {
         let mut report = zerr!(Zerr::ConfigInvalid, "Config validation failed.");
         for err in state.errors {
-            report = report.attach_printable(format_err(err));
+            report = report.attach(format_err(err));
         }
 
         if !state.missing.is_empty() {
             for missing in state.missing {
-                report = report.attach_printable(format!("Missing: {missing}"));
+                report = report.attach(format!("Missing: {missing}"));
             }
-            report = report.change_context(Zerr::InternalError).attach_printable(
+            report = report.context(Zerr::InternalError).attach(
                 "Missing errors most likely an issue with the internal json schema for the config. First arose when task shared $def was improperly configured in json schema.",
             );
         }
@@ -78,7 +78,11 @@ pub fn post_validate(conf: &mut Config, config_path: &Path) -> Result<(), Report
 
         // Make sure exists:
         if !PathBuf::from(&path).exists() {
-            return Err(zerr!(Zerr::ConfigInvalid, "Path '{}' does not exist. Note relative paths are resolved from the config file directory.", path));
+            return Err(zerr!(
+                Zerr::ConfigInvalid,
+                "Path '{}' does not exist. Note relative paths are resolved from the config file directory.",
+                path
+            ));
         }
 
         Ok(path)
@@ -202,10 +206,10 @@ fn run_against_schema(
     json: &serde_json::Value,
 ) -> Result<valico::json_schema::ValidationState, Report<Zerr>> {
     let json_schema: serde_json::Value =
-        serde_json::from_str(JSON_SCHEMA).change_context(Zerr::InternalError)?;
+        serde_json::from_str(JSON_SCHEMA).context(Zerr::InternalError)?;
     let mut scope = valico::json_schema::Scope::new();
     let schema = scope
         .compile_and_return(json_schema, true)
-        .change_context(Zerr::InternalError)?;
+        .context(Zerr::InternalError)?;
     Ok(schema.validate(json))
 }

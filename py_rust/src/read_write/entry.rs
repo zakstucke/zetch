@@ -3,7 +3,8 @@ use super::{
     source::Source,
 };
 use crate::{
-    args::{DelCommand, FileSharedArgs, PutCommand, ReadCommand},
+    args::{DelCommand, FileSharedArgs, PutCommand, ReadCommand, ReadOutputFormat},
+    coerce::coerce,
     prelude::*,
 };
 
@@ -41,7 +42,10 @@ impl<'a> From<&'a DelCommand> for FileCommand<'a> {
     }
 }
 
-pub fn handle_file_cmd(args: &crate::args::Args, fargs: FileCommand) -> Result<(), Report<Zerr>> {
+pub async fn handle_file_cmd(
+    args: &crate::args::Args,
+    fargs: FileCommand<'_>,
+) -> Result<(), Report<Zerr>> {
     let sargs = fargs.shared();
 
     let mut source = Source::new(&sargs.source)?;
@@ -57,9 +61,37 @@ pub fn handle_file_cmd(args: &crate::args::Args, fargs: FileCommand) -> Result<(
 
     let ft = get_filetype(args, sargs, &file_contents, &source)?;
     match fargs {
-        FileCommand::Delete(dargs) => handle_delete(dargs, &path, ft, file_contents, source)?,
-        FileCommand::Put(pargs) => handle_put(pargs, &path, ft, file_contents, source)?,
-        FileCommand::Read(rargs) => handle_read(rargs, &path, ft, file_contents)?,
+        FileCommand::Delete(_dargs) => {
+            if let Some(changed_content) = handle_delete(&path, ft, &file_contents)? {
+                source.write(&changed_content)?;
+            }
+        }
+        FileCommand::Put(pargs) => {
+            let to_write_val =
+                coerce(&serde_json::Value::String(pargs.put.clone()), &pargs.coerce)?;
+            if let Some(changed_content) =
+                handle_put(&to_write_val, &path, ft, &file_contents, false)?
+            {
+                source.write(&changed_content)?;
+            }
+        }
+        FileCommand::Read(rargs) => {
+            let as_serde = handle_read(&path, ft, &file_contents)?;
+            // Handle different output formats:
+            match rargs.output {
+                ReadOutputFormat::Raw => match as_serde {
+                    serde_json::Value::String(s) => println!("{s}"),
+                    as_serde => println!(
+                        "{}",
+                        serde_json::to_string(&as_serde).context(Zerr::InternalError)?
+                    ),
+                },
+                ReadOutputFormat::Json => println!(
+                    "{}",
+                    serde_json::to_string(&as_serde).context(Zerr::InternalError)?
+                ),
+            }
+        }
     }
 
     Ok(())

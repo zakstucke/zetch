@@ -1,3 +1,4 @@
+import hashlib
 import os
 import pathlib
 import re
@@ -9,6 +10,28 @@ from .tmp_file_manager import TmpFileManager
 _LOCK_FILENAME = ".zetch.lock"
 _MIDDLE_MATCHER = re.compile(r"\.zetch\.")
 _END_MATCHER = re.compile(r"\.zetch$")
+
+
+CACHED_VERSION: tp.Optional[str] = None
+
+
+def get_current_version() -> str:
+    """Reading package.version of Cargo.toml to get the current version."""
+    global CACHED_VERSION
+
+    if CACHED_VERSION is None:
+
+        def inner() -> str:
+            cargo_toml_path = pathlib.Path(__file__).parent.parent.parent.joinpath("Cargo.toml")
+            with open(cargo_toml_path, "r") as file:
+                for line in file:
+                    if line.startswith("version = "):
+                        return line.split("=")[1].strip().strip('"')
+            raise ValueError(f"Could not find version in {cargo_toml_path}")
+
+        CACHED_VERSION = inner()
+
+    return CACHED_VERSION
 
 
 def get_out_path(path: pathlib.Path) -> tp.Optional[pathlib.Path]:
@@ -63,6 +86,11 @@ def check_single(
             assert output == expected, (output, expected)
         else:
             assert expected(output), (output, expected)
+
+
+def hash_contents(contents: str) -> str:
+    """Hashes the contents like zetch would for the lockfile with sha256."""
+    return hashlib.sha256(contents.encode("utf-8")).hexdigest()
 
 
 def remove_template(filepath: pathlib.Path) -> str:

@@ -1,5 +1,5 @@
 #[allow(unused_imports)]
-pub use error_stack::{Report, ResultExt};
+pub use rootcause::prelude::*;
 #[allow(unused_imports)]
 pub use tracing::{debug, error, info, warn};
 

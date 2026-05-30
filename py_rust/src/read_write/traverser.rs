@@ -133,8 +133,8 @@ pub trait Traversable<'r> {
     /// Helper to convert a key to an index, erroring with all needed context if the key isn't a number.
     fn key_as_index(&self, key: &str) -> Result<usize, Report<Zerr>> {
         key.parse::<usize>()
-            .change_context(Zerr::InternalError)
-            .attach_printable(format!("Array index '{key}' is not a number."))
+            .context(Zerr::InternalError)
+            .attach(format!("Array index '{key}' is not a number."))
     }
 
     /// Run any finalization needed at the end of the traverser's usage.

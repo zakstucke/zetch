@@ -19,18 +19,18 @@ impl FileType {
             FileType::Json => {
                 // Using fjson rather than serde to allow c-style comments in json files:
                 fjson::ast::parse(contents)
-                    .change_context(Zerr::FileSyntaxError)
-                    .attach_printable_lazy(|| "Invalid Json.")?;
+                    .context(Zerr::FileSyntaxError)
+                    .attach_with(|| "Invalid Json.")?;
             }
             FileType::Yaml => {
                 serde_yaml::from_str::<serde_json::Value>(contents)
-                    .change_context(Zerr::FileSyntaxError)
-                    .attach_printable_lazy(|| "Invalid Yaml.")?;
+                    .context(Zerr::FileSyntaxError)
+                    .attach_with(|| "Invalid Yaml.")?;
             }
             FileType::Toml => {
                 toml::from_str::<toml::Value>(contents)
-                    .change_context(Zerr::FileSyntaxError)
-                    .attach_printable_lazy(|| "Invalid Toml.")?;
+                    .context(Zerr::FileSyntaxError)
+                    .attach_with(|| "Invalid Toml.")?;
             }
         };
 
@@ -105,7 +105,7 @@ pub fn get_filetype(
         } else {
             // Try and decode with each of the filetypes, storing any syntax errors:
             // If more than one matches or none match, raise error:
-            let mut results: Vec<(FileType, Option<error_stack::Report<Zerr>>)> = vec![];
+            let mut results: Vec<(FileType, Option<rootcause::Report<Zerr>>)> = vec![];
             for ft in FileType::iter() {
                 let res = ft.validate_file(file_contents);
                 results.push((ft, res.err()));
@@ -128,12 +128,15 @@ pub fn get_filetype(
                     if num_succ == 0 {
                         "Filetype could not be inferred automatically when file extension is unknown, parsing failed using all filetype parsers.".to_string()
                     } else {
-                        format!("Filetype could not be inferred automatically when file extension is unknown, multiple filetype parsers can decode the contents.\nSpecify e.g. {} to disambiguate.", valid_ft_opts_str())
+                        format!(
+                            "Filetype could not be inferred automatically when file extension is unknown, multiple filetype parsers can decode the contents.\nSpecify e.g. {} to disambiguate.",
+                            valid_ft_opts_str()
+                        )
                     }
                 );
 
                 for (ft, maybe_err) in results {
-                    report = report.attach_printable(format!(
+                    report = report.attach(format!(
                         "{:?}: {}",
                         ft,
                         if let Some(err) = maybe_err {
