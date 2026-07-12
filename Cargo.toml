@@ -1,0 +1,28 @@
+[workspace]
+members = ["zetch"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+thiserror = "2"
+tracing = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+clap = { version = "4", features = ["derive", "string"] }
+strum = { version = "0.28", features = ["derive"] }
+colored = "3"
+fjson = "0.3"
+nondestructive = "0.0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml = "0.9"
+toml = "1"
+toml_edit = "0.25"
+tempfile = "3"
+rstest = { version = "0.26" }
+
+[profile.release]
+strip = "debuginfo"
