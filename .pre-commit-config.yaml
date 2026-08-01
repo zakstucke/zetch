@@ -1,106 +1,31 @@
 repos:
-  - repo: https://github.com/zakstucke/zetch
-    rev: v0.0.10
-    hooks:
-      - id: zetch
-
-  # Formats, lints, organises imports, handles tailwindcss classes in ts|tsx|js|jsx|cjs|json|jsonc etc.
-  # Formatting same as vscode extension: https://marketplace.visualstudio.com/items?itemName=biomejs.biome
-  # Configure from ./biome.json
-  - repo: https://github.com/biomejs/pre-commit
-    rev: "v0.1.0"  # For now biome doesn't update this, biome version specified in additional_dependencies
-    hooks:
-      - id: biome-check
-        # Note when updating version, update the biome version in initial_setup.sh too for the local version
-        additional_dependencies: ["@biomejs/biome@1.5.3"]
-
-  # Toml formatting,
-  # same as vscode extension: https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml
-  # Configure from ./taplo.toml
-  - repo: https://github.com/ComPWA/mirrors-taplo
-    rev: v0.8.1
-    hooks:
-      - id: taplo
-        args: ["format", "--config", "./taplo.toml"]
-
-  # Yaml formatting,
-  # same as vscode extension: https://marketplace.visualstudio.com/items?itemName=bluebrown.yamlfmt
-  # Configure from ./.yamlfmt
-  - repo: https://github.com/google/yamlfmt
-    # Note: if updating version, make sure to update your installed version,
-    # plus the installer in initial_setup.sh, which is needed for vscode extension.
-    rev: v0.10.0
-    hooks:
-      - id: yamlfmt
-
-  # Spelling mistakes:
-  - repo: https://github.com/codespell-project/codespell
-    rev: v2.2.6
-    hooks:
-      - id: codespell
-        # The codespell native exclude doesn't work,
-        # have to do it from pre-commit instead (https://github.com/codespell-project/codespell/issues/1498)
-        exclude: "(?x)^(\n    .*\\.lock|\n    .*\\.pyc|\n    .*lock\\.json|\n    .*rustfmt\\.toml|\n)$
-          \   \n"
-        args:
-          # Ignore don't error on specific words that always fail: (foo,bar,baz...)
-          - -L=crate
-
-  # Ruff: linting and formatting for python code:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.2.1
-    hooks:
-      # Run the formatter.
-      - id: ruff-format
-        types_or: [python, pyi, jupyter]
-        args: [--config=./py_rust/ruff.toml]
-      # Run the linter.
-      - id: ruff
-        types_or: [python, pyi, jupyter]
-        args: [--fix, --config=./py_rust/ruff.toml]
-
-
-
-
-  # Cargo/clippy: linting and formatting for rust-backed python code:
-  - repo: local
-    hooks:
-      - id: cargo-fmt
-        name: cargo-fmt
-        description: "Format files with cargo fmt."
-        entry: cargo +nightly fmt
-        language: rust
-        types: [rust]
-        args: [--manifest-path=./py_rust/Cargo.toml, --]
-      - id: cargo-check
-        name: cargo-check-all-features
-        description: Check the package for errors.
-        entry: cargo +nightly check
-        language: rust
-        types: [rust]
-        args: [--manifest-path=./py_rust/Cargo.toml, --all-features]
-        pass_filenames: false
-      - id: cargo-check
-        name: cargo-check-default-features
-        description: Check the package for errors.
-        entry: cargo +nightly check
-        language: rust
-        types: [rust]
-        args: [--manifest-path=./py_rust/Cargo.toml]
-        pass_filenames: false
-        # - id: cargo-clippy
-        #   name: cargo-clippy
-        #   description: Lint rust sources
-        #   entry: cargo +nightly clippy
-        #   language: rust
-        #   args: ["--manifest-path", "./py_rust/Cargo.toml", "--all-features", "--", "-D", "warnings"]
-        #   types: [rust]
-        #   pass_filenames: false
-
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v2.3.0
-    hooks:
-      - id: check-added-large-files
-      - id: check-case-conflict
-      - id: trailing-whitespace
-        exclude: ^py_rust/tests/file/test_data/
+- repo: builtin
+  hooks:
+  - id: trailing-whitespace
+    exclude: \.snap$
+  - id: end-of-file-fixer
+  - id: check-added-large-files
+- repo: local
+  hooks:
+    - id: no-pending-insta-snapshots
+      name: block pending insta snapshots
+      entry: "Pending insta snapshots staged — run 'cargo insta review'"
+      language: fail
+      files: \.(snap\.new|pending-snap)$
+    - id: cargo-fmt
+      name: check Rust formatting
+      entry: cargo fmt --all --check
+      language: system
+      files: \.rs$|(^|/)rustfmt\.toml$
+      pass_filenames: false
+- repo: 'https://github.com/EmbarkStudios/cargo-deny'
+  rev: bca0dde53651ee946720e4540b5ce2610bec8f06
+  hooks:
+    - id: cargo-deny
+      args:
+        - --all-features
+        - check
+- repo: 'https://github.com/rhysd/actionlint'
+  rev: '914e7df21a07ef503a81201c76d2b11c789d3fca'
+  hooks:
+    - id: actionlint

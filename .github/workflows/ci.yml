@@ -1,0 +1,116 @@
+name: CI
+on:
+  pull_request: {}
+  push:
+    branches:
+    - main
+    - master
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
+jobs:
+  prek:
+    name: Prek
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Run prek
+      uses: j178/prek-action@4e14d07f9231acabce116ccfca13b13dd9755ece
+      with:
+        cache: true
+        extra-args: --all-files
+        prek-version: 0.4.10
+  rust-fmt:
+    name: Rust / fmt
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          components: rustfmt
+          toolchain: '1.88'
+      - name: Check formatting
+        run: cargo fmt --all --check
+  rust-clippy:
+    name: Rust / clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          components: clippy
+          toolchain: '1.88'
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        with:
+          cache-on-failure: true
+          cache-workspace-crates: false
+          cache-bin: true
+          cache-targets: true
+          save-if: true
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+  rust-tests:
+    name: Rust / tests (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: msrv-linux
+            rust: '1.88'
+            runner: ubuntu-24.04
+            target:
+            command: "cargo nextest run --workspace --all-features --locked\ncargo test --doc --workspace --all-features --locked"
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TERM_COLOR: always
+      RUSTDOCFLAGS: -Dwarnings
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          targets: ${{ matrix.target }}
+          toolchain: ${{ matrix.rust }}
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        with:
+          cache-on-failure: true
+          cache-workspace-crates: false
+          key: ${{ matrix.name }}
+          cache-bin: true
+          cache-targets: true
+          save-if: true
+      - name: Install nextest
+        uses: taiki-e/install-action@1beb33eee6d086258184383af9a538940be190ed
+        with:
+          tool: nextest@0.9.140
+      - name: Run tests
+        run: ${{ matrix.command }}
