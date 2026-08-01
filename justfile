@@ -62,6 +62,9 @@ sync-workspace-local-versions:
 [script]
 publish registry *packages:
     REGISTRY="{{ registry }}"
+    if [ "$REGISTRY" = "crates.io" ]; then
+        REGISTRY="crates-io"
+    fi
 
     # Check and install cargo-workspaces if missing:
     if ! command -v cargo-workspaces >/dev/null 2>&1; then
@@ -197,7 +200,10 @@ publish registry *packages:
         CRATE_NAME=$(zetch read $1/Cargo.toml package.name)
         CRATE_VERSION=$(zetch read $1/Cargo.toml package.version)
 
-        if zetch read $1/Cargo.toml package.publish | grep -q "$REGISTRY"; then
+        PUBLISH_CONFIG=$(zetch read $1/Cargo.toml package.publish 2>/dev/null || echo false)
+        if { [ "$REGISTRY" = "crates-io" ] && [ "$PUBLISH_CONFIG" = "true" ]; } \
+            || echo "$PUBLISH_CONFIG" | jq -e --arg registry "$REGISTRY" \
+                'type == "array" and index($registry) != null' >/dev/null; then
             ONE_FOUND=true
 
             # Skip if this version is already published:
