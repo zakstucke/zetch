@@ -60,7 +60,7 @@ sync-workspace-local-versions:
 
 # Publish all crates where the current version is not yet published to the given registry and the given registry is the intended target. Optionally specify package names to publish only those.
 [script]
-publish registry *packages:
+publish registry="crates-io" *packages:
     REGISTRY="{{ registry }}"
 
     # Check and install cargo-workspaces if missing:
@@ -197,7 +197,10 @@ publish registry *packages:
         CRATE_NAME=$(zetch read $1/Cargo.toml package.name)
         CRATE_VERSION=$(zetch read $1/Cargo.toml package.version)
 
-        if zetch read $1/Cargo.toml package.publish | grep -q "$REGISTRY"; then
+        PUBLISH_CONFIG=$(zetch read $1/Cargo.toml package.publish 2>/dev/null || echo false)
+        if { [ "$REGISTRY" = "crates-io" ] && [ "$PUBLISH_CONFIG" = "true" ]; } \
+            || echo "$PUBLISH_CONFIG" | jq -e --arg registry "$REGISTRY" \
+                'type == "array" and index($registry) != null' >/dev/null; then
             ONE_FOUND=true
 
             # Skip if this version is already published:
