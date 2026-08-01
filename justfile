@@ -17,8 +17,7 @@ default:
 # Lazy way of updating, bump all libs minor versions:
 [script]
 bump-all-minor:
-    for dir in bins/*/ libs/*/; do
-        [ -d "$dir" ] || continue
+    for dir in $({{ call_recipe }} _workspace-member-dirs); do
         # Skip if publish = false
         if ! zetch read $dir/Cargo.toml package.publish | grep -q 'false'; then
             pkg_name=$(zetch read $dir/Cargo.toml package.name)
@@ -47,9 +46,7 @@ bump-all-minor:
 # Make sure the local lib versions are up to date in the workspace Cargo.toml:
 [script]
 sync-workspace-local-versions:
-    for dir in libs/*/; do
-        [ -d "$dir" ] || continue
-
+    for dir in $({{ call_recipe }} _workspace-member-dirs); do
         CRATE_NAME=$(zetch read $dir/Cargo.toml package.name)
         CRATE_VERSION=$(zetch read $dir/Cargo.toml package.version)
 
@@ -80,6 +77,13 @@ publish registry *packages:
         cargo install --git https://github.com/zakstucke/cargo-semver-checks.git --rev 41344d77f5f04ab5ffaea544e875f8ce1ef113b8 cargo-semver-checks
     fi
 
+    MEMBER_DIRS=$({{ call_recipe }} _workspace-member-dirs)
+    pkg_dir() {
+        for dir in $MEMBER_DIRS; do
+            [ "${dir##*/}" = "$1" ] && { echo "$dir"; return; }
+        done
+    }
+
     # Identify the libraries, and find the publish order using cargo-workspaces:
     ALL_PACKAGES=($(cargo workspaces plan 2>/dev/null))
 
@@ -105,11 +109,7 @@ publish registry *packages:
     catch_needs_bump() {
         pkg="$1"
 
-        # Either libs or bins, not sure:
-        pkg_path="./libs/$pkg"
-        if [ ! -d "$pkg_path" ]; then
-            pkg_path="./bins/$pkg"
-        fi
+        pkg_path=$(pkg_dir "$pkg")
 
         # This gets the current published version and dependency versions:
         search_result=$(cargo info --verbose --registry "$REGISTRY" "$pkg" 2>/dev/null) || status=$?
@@ -257,13 +257,7 @@ publish registry *packages:
     }
 
     for pkg in "${PACKAGES[@]}"; do
-        # Either libs or bins, not sure:
-        pkg_path="./libs/$pkg"
-        if [ ! -d "$pkg_path" ]; then
-            pkg_path="./bins/$pkg"
-        fi
-
-        maybe_prepare_publish "$pkg_path"
+        maybe_prepare_publish "$(pkg_dir "$pkg")"
     done
 
     # Now actually publish:
@@ -280,3 +274,17 @@ publish registry *packages:
     done
 
 # === AUTOBLOCK END: PUBLISH ===
+# === AUTOBLOCK START: WORKSPACE-MEMBER-DIRS ===
+
+[script]
+_workspace-member-dirs:
+    zetch read ./Cargo.toml workspace.members | jq -r '.[]' | while read -r member; do
+        [ -z "$member" ] && continue
+        for dir in $member; do
+            [ -d "$dir" ] || continue
+            [ -f "$dir/Cargo.toml" ] || continue
+            echo "$dir"
+        done
+    done
+
+# === AUTOBLOCK END: WORKSPACE-MEMBER-DIRS ===

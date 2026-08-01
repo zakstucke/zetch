@@ -36,7 +36,7 @@
 //!
 //! Everything goes through the [`Document`] handle: construct one from a string
 //! ([`from_str`](Document::from_str)), bytes ([`from_slice`](Document::from_slice)), a reader
-//! ([`from_reader`](Document::from_reader)) or a file ([`open`](Document::open) — which infers
+//! ([`from_reader`](Document::from_reader)) or a file ([`open`](Document::open), which infers
 //! the [`FileType`] and remembers the path), then [`read`](Document::read)/[`put`](Document::put)/
 //! [`delete`](Document::delete) as many times as you like against the single parse, and emit the
 //! result with [`as_str`](Document::as_str) / [`into_string`](Document::into_string) /

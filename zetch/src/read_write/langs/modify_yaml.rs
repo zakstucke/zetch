@@ -146,12 +146,12 @@ fn build_value(json: &serde_json::Value, mut value: ValueMut<'_>) -> Result<(), 
         serde_json::Value::Null => value.set_null(nondestructive::yaml::Null::Keyword),
         serde_json::Value::Bool(bool) => value.set_bool(*bool),
         serde_json::Value::Number(num) => {
-            if let Some(float) = num.as_f64() {
-                value.set_f64(float);
-            } else if let Some(bigint) = num.as_i128() {
+            if let Some(bigint) = num.as_i128() {
                 value.set_i128(bigint);
             } else if let Some(biguint) = num.as_u128() {
                 value.set_u128(biguint);
+            } else if let Some(float) = num.as_f64() {
+                value.set_f64(float);
             } else {
                 return Err(zerr!(
                     Error::InternalError,

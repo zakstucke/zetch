@@ -154,7 +154,15 @@ fn library_dispatch(args: &[&str]) -> zetch::Result<String> {
             Ok(format_read(&value, output_json))
         }
         "put" => {
-            doc.put(segments, coerce_value(positionals[1], coerce))?;
+            let value = coerce_value(positionals[1], coerce);
+            // The typed API rejects the CLI's `-1` append shorthand, so translate a trailing
+            // `-1` into the library's `push`, mirroring what the CLI does with the same path.
+            if segments.last() == Some(&"-1") {
+                let parent = segments.len() - 1;
+                doc.push(segments[..parent].iter().copied(), value)?;
+            } else {
+                doc.put(segments, value)?;
+            }
             doc.save()?; // dirty-aware: only writes if the put actually changed the document
             Ok(String::new())
         }
@@ -198,6 +206,22 @@ fn coerce_value(raw: &str, coerce: Option<&str>) -> serde_json::Value {
         }
         Some(other) => panic!("library backend: unsupported coerce '{other}'"),
     }
+}
+
+/// Apply the repo's `trailing-whitespace` pre-commit (prek) hook to a string: strip per-line
+/// trailing whitespace and the surrounding blank space it normalises.
+///
+/// zetch is format-preserving, so a delete of an inline key legitimately leaves a trailing
+/// space (a `nondestructive` artifact). prek strips such spaces from the committed fixtures, so
+/// the golden files on disk are already in this form — run the *actual* output through the same
+/// hook before comparing it to them.
+pub fn as_committed(s: &str) -> String {
+    s.lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
 /// Read a fixture from `tests/data/`.

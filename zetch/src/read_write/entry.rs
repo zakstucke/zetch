@@ -68,8 +68,9 @@ pub async fn handle_file_cmd(fargs: FileCommand<'_>) -> Result<(), Error> {
                 &serde_json::Value::String(pargs.put.clone()),
                 pargs.coerce.as_ref(),
             )?;
+            // The CLI accepts the `-1` append shorthand in the content path:
             if let Some(changed_content) =
-                handle_put(&to_write_val, &path, ft, &file_contents, false)?
+                handle_put(&to_write_val, &path, ft, &file_contents, false, true)?
             {
                 source.write(&changed_content)?;
             }

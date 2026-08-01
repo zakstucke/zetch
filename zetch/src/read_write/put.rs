@@ -13,6 +13,7 @@ pub fn handle_put(
     ft: FileType,
     file_contents: &str,
     only_if_missing: bool,
+    allow_append: bool,
 ) -> Result<Option<String>, Error> {
     let mut manager = langs::Manager::new(ft, file_contents)?;
     let to_write_json = serde_json::to_string(&to_write_val).context(Error::InternalError)?;
@@ -31,7 +32,14 @@ pub fn handle_put(
                     let array_len = trav.array_len()?;
 
                     let index = if key.trim().to_lowercase() == "-1" {
-                        array_len
+                        if allow_append {
+                            array_len
+                        } else {
+                            return Err(zerr!(
+                                Error::InvalidPutValue,
+                                "'-1' is a CLI-only shorthand for appending; use Document::push() to append to an array."
+                            ));
+                        }
                     } else {
                         trav.key_as_index(key)?
                     };
@@ -100,7 +108,7 @@ pub fn handle_put(
                     } else if existing.is_none() {
                         // Fill in intermediary objects in puts if missing:
                         if let Some(Ok(_)) = path.get(path_index + 1).map(|next_key| {
-                            if next_key.trim().to_lowercase() == "-1" {
+                            if allow_append && next_key.trim().to_lowercase() == "-1" {
                                 Ok(0)
                             } else {
                                 trav.key_as_index(next_key)

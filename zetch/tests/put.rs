@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Backend, TmpDir, data, mtime, run_ok, run_ok_be};
+use common::{Backend, TmpDir, as_committed, data, mtime, run_ok, run_ok_be};
 use rstest::rstest;
 
 struct Case {
@@ -394,7 +394,7 @@ fn file_cmd_put(#[values(Backend::Cli, Backend::Library)] backend: Backend) {
 
         let actual = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
-            actual.trim(),
+            as_committed(&actual),
             expected.trim(),
             "put case '{desc}' ({ext}) backend={backend:?} args={args:?} val={put_val:?}\n--- got ---\n{actual}\n--- want ---\n{expected}"
         );

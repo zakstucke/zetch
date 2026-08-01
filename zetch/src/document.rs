@@ -14,11 +14,14 @@ use crate::{
     read_write::{delete::handle_delete, filetype::FileType, put::handle_put, read::handle_read},
 };
 
+/// The path segment the put core interprets as "append to this array".
+const APPEND_SENTINEL: &str = "-1";
+
 /// A parsed json/yaml/toml document held in memory, with format-preserving edits.
 ///
 /// Construct one from a string ([`from_str`](Document::from_str)), bytes
 /// ([`from_slice`](Document::from_slice)), any reader ([`from_reader`](Document::from_reader)),
-/// or a file ([`open`](Document::open) — which infers the [`FileType`] and remembers the path
+/// or a file ([`open`](Document::open), which infers the [`FileType`] and remembers the path
 /// for [`save`](Document::save)). Then [`read`](Document::read)/[`put`](Document::put)/
 /// [`delete`](Document::delete) as many times as you like against the single parse, and emit
 /// the result with [`as_str`](Document::as_str), [`into_string`](Document::into_string),
@@ -120,7 +123,7 @@ impl Document {
         self.put_inner(path, value, false)
     }
 
-    /// Put `value` at `path` only if nothing is already there — the classic "seed a default"
+    /// Put `value` at `path` only if nothing is already there, the classic "seed a default"
     /// operation. Returns `true` if the value was written, `false` if a value already existed.
     pub fn put_if_missing(
         &mut self,
@@ -130,21 +133,49 @@ impl Document {
         self.put_inner(path, value, true)
     }
 
+    /// Append `value` to the array at `path`, creating any missing intermediary containers.
+    /// Returns `true` (an append always changes the document).
+    ///
+    /// This is the type-safe equivalent of the CLI's `-1` index shorthand, which the typed API
+    /// deliberately does not accept in [`put`](Document::put).
+    pub fn push(
+        &mut self,
+        path: impl IntoIterator<Item = impl AsRef<str>>,
+        value: impl Serialize,
+    ) -> Result<bool> {
+        let mut owned = owned_path(path);
+        owned.push(APPEND_SENTINEL.to_owned());
+        let refs = borrowed_path(&owned);
+        self.apply_put(&refs, value, false, true)
+    }
+
     fn put_inner(
         &mut self,
         path: impl IntoIterator<Item = impl AsRef<str>>,
         value: impl Serialize,
         only_if_missing: bool,
     ) -> Result<bool> {
-        let value = serde_json::to_value(value).context(Error::InvalidPutValue)?;
         let owned = owned_path(path);
         let refs = borrowed_path(&owned);
+        // `allow_append: false`: `-1` is a CLI-only shorthand, not a typed-API index.
+        self.apply_put(&refs, value, only_if_missing, false)
+    }
+
+    fn apply_put(
+        &mut self,
+        refs: &[&str],
+        value: impl Serialize,
+        only_if_missing: bool,
+        allow_append: bool,
+    ) -> Result<bool> {
+        let value = serde_json::to_value(value).context(Error::InvalidPutValue)?;
         if let Some(new_contents) = handle_put(
             &value,
-            &refs,
+            refs,
             self.filetype,
             &self.contents,
             only_if_missing,
+            allow_append,
         )? {
             self.contents = new_contents;
             self.dirty = true;
@@ -227,7 +258,7 @@ impl Document {
     }
 
     /// Write the current contents back to the file this document was [`open`](Document::open)ed
-    /// from — but only if it has actually changed since it was opened or last saved, so an
+    /// from, but only if it has actually changed since it was opened or last saved, so an
     /// unedited (or no-op-edited) document never rewrites the file.
     ///
     /// Errors if the document was built from a string/slice/reader (there is no file to write to);
@@ -279,4 +310,42 @@ fn owned_path(path: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<String> {
 
 fn borrowed_path(path: &[String]) -> Vec<&str> {
     path.iter().map(String::as_str).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn yaml_integer_in_inserted_object_stays_integer() {
+        let mut document = Document::from_str("jobs:\n  existing: true\n", FileType::Yaml).unwrap();
+        document
+            .put(
+                ["jobs", "test"],
+                json!({ "runs-on": "ubuntu-latest", "timeout-minutes": 10 }),
+            )
+            .unwrap();
+
+        assert!(document.as_str().contains("timeout-minutes: 10"));
+        assert!(!document.as_str().contains("timeout-minutes: 10.0"));
+    }
+
+    #[test]
+    fn push_appends_to_array() {
+        let mut doc = Document::from_str(r#"{"items": ["a"]}"#, FileType::Json).unwrap();
+        assert!(doc.push(["items"], "b").unwrap());
+        assert_eq!(doc.read(["items"]).unwrap(), json!(["a", "b"]));
+    }
+
+    #[test]
+    fn put_rejects_negative_one_index() {
+        let mut doc = Document::from_str(r#"{"items": ["a"]}"#, FileType::Json).unwrap();
+        // "-1" is a CLI-only append shorthand; the typed API must not treat it as magic.
+        let err = doc.put(["items", "-1"], "b").unwrap_err();
+        assert!(matches!(err, Error::InvalidPutValue(_)), "got {err:?}");
+        // The document is unchanged by the rejected put.
+        assert_eq!(doc.read(["items"]).unwrap(), json!(["a"]));
+    }
 }

@@ -12,14 +12,20 @@ repos:
       entry: "Pending insta snapshots staged — run 'cargo insta review'"
       language: fail
       files: \.(snap\.new|pending-snap)$
+    - id: cargo-fmt
+      name: check Rust formatting
+      entry: cargo fmt --all --check
+      language: system
+      files: \.rs$|(^|/)rustfmt\.toml$
+      pass_filenames: false
 - repo: 'https://github.com/EmbarkStudios/cargo-deny'
-  rev: '0.18.9'
+  rev: bca0dde53651ee946720e4540b5ce2610bec8f06
   hooks:
     - id: cargo-deny
       args:
         - --all-features
-        - --target
-        - aarch64-apple-darwin
-        - --target
-        - aarch64-unknown-linux-gnu
         - check
+- repo: 'https://github.com/rhysd/actionlint'
+  rev: '914e7df21a07ef503a81201c76d2b11c789d3fca'
+  hooks:
+    - id: actionlint

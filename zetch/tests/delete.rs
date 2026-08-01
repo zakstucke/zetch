@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Backend, TmpDir, data, mtime, run_ok, run_ok_be};
+use common::{Backend, TmpDir, as_committed, data, mtime, run_ok, run_ok_be};
 use rstest::rstest;
 
 struct Case {
@@ -124,7 +124,7 @@ fn cases() -> Vec<Case> {
         &["ree.roo.0"],
         "yaml",
         "ree:\n  roo:\n  - bar\n  - baz",
-        "ree:\n  roo:\n  \n  - baz",
+        "ree:\n  roo:\n\n  - baz",
     ));
     v.push(c(
         "nested_arr_mid_yaml2",
@@ -259,7 +259,7 @@ fn file_cmd_delete(#[values(Backend::Cli, Backend::Library)] backend: Backend) {
 
         let actual = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
-            actual.trim(),
+            as_committed(&actual),
             expected.trim(),
             "delete case '{desc}' ({ext}) backend={backend:?} args={args:?}\n--- got ---\n{actual}\n--- want ---\n{expected}"
         );

@@ -86,9 +86,9 @@ zetch --version
 
 The same operations are available programmatically, so program-to-program use doesn't need
 to shell out to the binary. Everything goes through the `Document` handle. Its methods return
-`zetch::Result<T>` (`Result<T, zetch::Error>`), and `zetch::Error` implements `std::error::Error`
-— no need to depend on zetch's internal error library. Values are anything `Serialize`; paths are
-any iterator of string-likes.
+`zetch::Result<T>` (`Result<T, zetch::Error>`), and `zetch::Error` implements `std::error::Error`,
+so there is no need to depend on zetch's internal error library. Values are anything `Serialize`;
+paths are any iterator of string-likes.
 
 ### `Document` handle
 
@@ -123,14 +123,16 @@ doc.save()?;                                 // one write, after both edits
 # Ok::<(), zetch::Error>(())
 ```
 
-Seed defaults with `put_if_missing`, and read optionally with `get` / `get_as` / `exists`
-(a missing path is `None`, not an error):
+Append to an array with `push` (the type-safe equivalent of the CLI's `-1` index; the typed
+API does not accept `-1` as a magic index), seed defaults with `put_if_missing`, and read
+optionally with `get` / `get_as` / `exists` (a missing path is `None`, not an error):
 
 ```rust
 use zetch::{Document, FileType};
 
-let mut doc = Document::from_str("{\"server\": {\"port\": 8080}}", FileType::Json)?;
+let mut doc = Document::from_str("{\"server\": {\"hosts\": [\"a\"], \"port\": 8080}}", FileType::Json)?;
 
+doc.push(["server", "hosts"], "b")?;                  // -> ["a", "b"]
 doc.put_if_missing(["server", "host"], "localhost")?; // writes (was absent)
 doc.put_if_missing(["server", "port"], 1)?;           // no-op (already 8080)
 
@@ -141,7 +143,7 @@ assert!(doc.exists(["server", "host"])?);
 # Ok::<(), zetch::Error>(())
 ```
 
-Other handle conveniences: `save_as(path)` (write any document — including string-built ones —
+Other handle conveniences: `save_as(path)` (write any document, including string-built ones,
 to a chosen file), `open_as(path, filetype)` (force the filetype when the extension is wrong or
 absent), and `Display` (prints the current contents).
 
@@ -160,4 +162,4 @@ doc.save()?; // writes only if the value actually changed
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT, see [LICENSE](./LICENSE).
