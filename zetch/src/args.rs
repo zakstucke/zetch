@@ -150,14 +150,6 @@ pub struct ClapLogLevelArgs {
         help_heading = "Log levels"
     )]
     pub verbose: bool,
-    /// Print diagnostics, but nothing else.
-    #[arg(
-        short,
-        long,
-        global = true,
-        group = "verbosity",
-        help_heading = "Log levels"
-    )]
     /// Disable all logging (but still exit with status code "1" upon detecting diagnostics).
     #[arg(
         short,
