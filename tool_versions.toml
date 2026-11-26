@@ -60,7 +60,7 @@ macos_runner = "macos-26"
 pgdg_apt_key_fingerprint = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
 pgdg_apt_key_url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
 postgres_major_version = 18
-postgres_apt_version = "18.7-1.pgdg26.04+2"
+postgres_apt_version = "18.7-1.pgdg26.04+5"
 redis_apt_version = "5:8.0.5-1ubuntu0.1"
 
 # Multi-platform asset builders. Update these digests alongside rust_version.
