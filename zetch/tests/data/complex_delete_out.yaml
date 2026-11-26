@@ -16,8 +16,7 @@ phoneNumbers:
     - type: "home"
       number: "123-456-7890" # This is a home phone number
     # Comment above modifiable item
-    -
-      number: "987-654-3210" # This is a work phone number
+    - number: "987-654-3210" # This is a work phone number
     # Comment at end of array
 
 additionalInfo:

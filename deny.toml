@@ -20,6 +20,10 @@ reason = "Issue with rsa - no solution as of now and not too serious"
 id = "RUSTSEC-2024-0436"
 reason = "paste is unmaintained but stable"
 
+[[advisories.ignore ]]
+id = "RUSTSEC-2026-0543"
+reason = "Temporary: retain chrono while evaluating a replacement; this ignores only its unmaintained advisory"
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

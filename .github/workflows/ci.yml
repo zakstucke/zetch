@@ -1,51 +1,50 @@
 name: CI
+
 on:
-  pull_request: {}
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
   push:
     branches:
-    - main
-    - master
-  workflow_dispatch: {}
+      - main
+      - master
+
 permissions:
   contents: read
+
+env:
+  UV_SYSTEM_CERTS: "true"
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: "${{ github.event_name == 'pull_request' }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   prek:
     name: Prek
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-    - name: Check out repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        persist-credentials: false
-    - name: Run prek
-      uses: j178/prek-action@4e14d07f9231acabce116ccfca13b13dd9755ece
-      with:
-        cache: true
-        extra-args: --all-files
-        prek-version: 0.4.10
-  rust-fmt:
-    name: Rust / fmt
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+      - name: Run prek
+        uses: j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3
         with:
-          components: rustfmt
-          toolchain: '1.88'
-      - name: Check formatting
-        run: cargo fmt --all --check
+          cache: true
+          extra-args: --all-files
+          prek-version: 0.5.11
+          sha256: a4ff4c70aef6f21925aa52b82d0746095fbd66893ac3b053e859f6d3454c16ae
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+
   rust-clippy:
     name: Rust / clippy
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
@@ -57,20 +56,22 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
           components: clippy
-          toolchain: '1.88'
+          toolchain: 1.100.0
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          cache-on-failure: true
-          cache-workspace-crates: false
           cache-bin: true
+          cache-on-failure: true
           cache-targets: true
+          cache-workspace-crates: false
           save-if: true
       - name: Run clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+
   rust-tests:
     name: Rust / tests (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
@@ -79,13 +80,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: stable-linux
+            rust: 1.100.0
+            runner: ubuntu-26.04
+            command: |-
+              cargo nextest run --workspace --all-features --locked
+              cargo test --doc --workspace --all-features --locked
           - name: msrv-linux
-            rust: '1.88'
-            runner: ubuntu-24.04
-            target:
-            command: "cargo nextest run --workspace --all-features --locked\ncargo test --doc --workspace --all-features --locked"
+            rust: 1.88.0
+            runner: ubuntu-26.04
+            command: |-
+              cargo nextest run --workspace --all-features --locked
+              cargo test --doc --workspace --all-features --locked
     env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.rust }}
       CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_TERM_COLOR: always
       RUSTDOCFLAGS: -Dwarnings
       RUSTFLAGS: -Dwarnings
@@ -95,22 +105,524 @@ jobs:
         with:
           persist-credentials: false
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
         with:
-          targets: ${{ matrix.target }}
           toolchain: ${{ matrix.rust }}
+          components: rustfmt
       - name: Restore Rust cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          cache-on-failure: true
-          cache-workspace-crates: false
-          key: ${{ matrix.name }}
           cache-bin: true
+          cache-on-failure: true
           cache-targets: true
+          cache-workspace-crates: false
+          key: ${{ matrix.name }}-${{ matrix.runner }}
           save-if: true
       - name: Install nextest
-        uses: taiki-e/install-action@1beb33eee6d086258184383af9a538940be190ed
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c
         with:
-          tool: nextest@0.9.140
+          tool: nextest@0.9.152
       - name: Run tests
         run: ${{ matrix.command }}
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+
+  release-plan:
+    name: Release plan and version checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN_READ }}
+      CARGO_REGISTRY_CREDENTIAL_PROVIDER: cargo:token
+    outputs:
+      has_validation: ${{ steps.plan.outputs.has_validation }}
+      has_publication: ${{ steps.plan.outputs.has_publication }}
+      has_assets: ${{ steps.plan.outputs.has_assets }}
+      has_archives: ${{ steps.plan.outputs.has_archives }}
+      has_api_checks: ${{ steps.plan.outputs.has_api_checks }}
+      assets: ${{ steps.plan.outputs.assets }}
+      plan_id: ${{ steps.plan-artifact.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.100.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: true
+          cache-python: true
+          cache-suffix: ${{ github.job }}-${{ hashFiles('.github/scripts/*.py', '.github/workflows/ci.yml') }}
+          ignore-nothing-to-cache: true
+      - name: Prepare Python before running release commands
+        run: uv python install 3.15.2
+      - name: Find reusable native archives
+        id: artifacts
+        if: github.run_attempt > 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          pages=$(gh api --paginate --slurp "repos/$REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100")
+          artifacts=$(jq -c '[.[].artifacts[] | select(.expired == false) | .name]' <<< "$pages")
+          echo "artifacts=$artifacts" >> "$GITHUB_OUTPUT"
+      - name: Plan releases and check versions
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TRACK_COMPLETED_RELEASES: "true"
+          RELEASE_ARTIFACTS: ${{ steps.artifacts.outputs.artifacts || '[]' }}
+        run: |
+          args=()
+          if [[ "$TRACK_COMPLETED_RELEASES" == true ]]; then
+            args+=(--checkpoint)
+          fi
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
+            args+=(--base "$BASE_SHA")
+          fi
+          uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py plan "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: plan-artifact
+        with:
+          name: release-plan-${{ github.run_attempt }}
+          path: target/release-plan.json
+          if-no-files-found: error
+          retention-days: 30
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+
+  build-assets:
+    name: Build release asset (${{ matrix.package }}, ${{ matrix.id }})
+    needs: release-plan
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.release-plan.outputs.has_assets == 'true') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.release-plan.outputs.assets) }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN_READ }}
+      CARGO_REGISTRY_CREDENTIAL_PROVIDER: cargo:token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.100.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: release-${{ matrix.id }}
+          cache-on-failure: true
+      - name: Install uv
+        if: matrix.needs_python
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: true
+          cache-python: true
+          cache-suffix: ${{ github.job }}-${{ hashFiles('.github/scripts/*.py', '.github/workflows/ci.yml') }}
+          ignore-nothing-to-cache: true
+      - name: Build native release asset
+        env:
+          BUILD_COMMAND: ${{ matrix.command }}
+          RELEASE_TARGET: ${{ matrix.id }}
+          RELEASE_VERSION: ${{ matrix.version }}
+          RELEASE_DIRECTORY: ${{ matrix.directory }}
+        run: bash -e -c "$BUILD_COMMAND"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          compression-level: 0
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.directory }}/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 30
+
+  check-api:
+    name: Check API compatibility
+    needs: release-plan
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (needs.release-plan.outputs.has_api_checks == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    outputs:
+      results_id: ${{ steps.api-results.outputs.artifact-id }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN_READ }}
+      CARGO_REGISTRY_CREDENTIAL_PROVIDER: cargo:token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.100.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: true
+          cache-python: true
+          cache-suffix: ${{ github.job }}-${{ hashFiles('.github/scripts/*.py', '.github/workflows/ci.yml') }}
+          ignore-nothing-to-cache: true
+      - name: Prepare Python before running release commands
+        run: uv python install 3.15.2
+      - name: Restore pinned API checker
+        id: checker-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target/release-api-tools
+          key: release-checker-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708
+      - name: Restore API compilation and published baselines
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            target/release-api-build
+            target/semver-checks/cache
+          key: release-api-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('**/Cargo.toml') }}-${{ hashFiles('.github/**', '!.github/**/*.md', 'rust-toolchain.toml') }}
+          restore-keys: |
+            release-api-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('**/Cargo.toml') }}-
+            release-api-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            release-api-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.release-plan.outputs.plan_id }}
+          merge-multiple: true
+          path: target
+      - name: Check release APIs
+        id: checks
+        run: uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py check-apis
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: api-results
+        with:
+          name: release-api-checks-${{ github.run_attempt }}
+          path: target/release-api-checks.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save pinned API checker
+        if: ${{ always() && !cancelled() && steps.checks.outputs.checker_ready == 'true' && steps.checker-cache.outputs.cache-hit != 'true' && steps.checker-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target/release-api-tools
+          key: ${{ steps.checker-cache.outputs.cache-primary-key }}
+      - name: Save completed compilation work
+        if: ${{ always() && !cancelled() && steps.checks.outputs.api_cache_safe == 'true' && steps.build-cache.outputs.cache-hit != 'true' && steps.build-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            target/release-api-build
+            target/semver-checks/cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}${{ steps.checks.outcome != 'success' && '-partial' || '' }}
+
+  validate-packages:
+    name: Validate packages and documentation
+    needs:
+      - release-plan
+      - build-assets
+    if: |-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && needs.release-plan.result == 'success' &&
+          needs.release-plan.outputs.has_validation == 'true' &&
+          (needs.build-assets.result == 'success' || needs.build-assets.result == 'skipped')) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    outputs:
+      bundle_id: ${{ steps.bundle.outputs.artifact-id }}
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN_READ }}
+      CARGO_REGISTRY_CREDENTIAL_PROVIDER: cargo:token
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.100.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: true
+          cache-python: true
+          cache-suffix: ${{ github.job }}-${{ hashFiles('.github/scripts/*.py', '.github/workflows/ci.yml') }}
+          ignore-nothing-to-cache: true
+      - name: Prepare Python before running release commands
+        run: uv python install 3.15.2
+      - name: Install nightly rustdoc
+        run: rustup toolchain install nightly-2026-11-23 --profile minimal
+      - name: Restore pinned API checker
+        if: needs.release-plan.outputs.has_archives == 'true'
+        id: checker-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target/release-api-tools
+          key: release-checker-${{ runner.os }}-${{ runner.arch }}-1.100.0-91ba462890a50bdd0600c0cee3045a1c4526d708
+      - name: Restore package verification and documentation
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/package
+            target/release-docs
+            target/release-api-build
+            target/semver-checks/cache
+          key: release-packages-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-nightly-2026-11-23-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('**/Cargo.toml') }}-${{ hashFiles('.github/**', '!.github/**/*.md', 'rust-toolchain.toml') }}
+          restore-keys: |
+            release-packages-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-nightly-2026-11-23-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('**/Cargo.toml') }}-
+            release-packages-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-nightly-2026-11-23-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-${{ hashFiles('Cargo.lock') }}-
+            release-packages-v2-${{ runner.os }}-${{ runner.arch }}-1.100.0-nightly-2026-11-23-91ba462890a50bdd0600c0cee3045a1c4526d708-${{ hashFiles('.cargo/config.toml', '.github/release.toml') }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.release-plan.outputs.plan_id }}
+          merge-multiple: true
+          path: target
+      - name: Download native build archives
+        if: needs.release-plan.outputs.has_archives == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: release-asset-*
+          path: target/release-assets
+          merge-multiple: false
+      - name: Validate release packages and documentation
+        id: checks
+        run: uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py validate --parallel-apis
+      - name: Preserve package checks and documentation for the final gate
+        id: bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          compression-level: 0
+          name: packaged-release-${{ github.run_attempt }}
+          path: |
+            target/release-plan.json
+            target/release-docs-archives/*.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Save pinned API checker
+        if: ${{ always() && !cancelled() && steps.checks.outputs.checker_ready == 'true' && steps.checker-cache.outputs.cache-hit != 'true' && steps.checker-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: target/release-api-tools
+          key: ${{ steps.checker-cache.outputs.cache-primary-key }}
+      - name: Remove reproducible files before caching
+        if: ${{ always() && !cancelled() && steps.checks.outputs.api_cache_safe == 'true' && steps.build-cache.outputs.cache-hit != 'true' && steps.build-cache.outputs.cache-primary-key != '' }}
+        run: rm -rf -- "$HOME/.cargo/registry/src" "$HOME/.cargo/git/checkouts" target/package target/release-docs/doc
+      - name: Save completed compilation work
+        if: ${{ always() && !cancelled() && steps.checks.outputs.api_cache_safe == 'true' && steps.build-cache.outputs.cache-hit != 'true' && steps.build-cache.outputs.cache-primary-key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/debug
+            target/package
+            target/release-docs
+            target/release-api-build
+            target/semver-checks/cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}${{ steps.checks.outcome != 'success' && '-partial' || '' }}
+
+  release-validation:
+    name: Release validation
+    needs:
+      - release-plan
+      - validate-packages
+      - check-api
+    if: |-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && needs.release-plan.result == 'success' &&
+          needs.release-plan.outputs.has_validation == 'true') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      bundle_id: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - name: Require successful prerequisite jobs
+        env:
+          PACKAGES_RESULT: ${{ needs.validate-packages.result }}
+          API_RESULT: ${{ needs.check-api.result }}
+          HAS_API_CHECKS: ${{ needs.release-plan.outputs.has_api_checks }}
+        run: |
+          test "$PACKAGES_RESULT" = success
+          if [ "$HAS_API_CHECKS" = true ]; then
+            test "$API_RESULT" = success
+          else
+            test "$API_RESULT" = skipped
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: false
+      - name: Prepare Python before running release commands
+        run: uv python install 3.15.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.validate-packages.outputs.bundle_id }}
+          merge-multiple: true
+          path: target
+      - name: Download checked API baselines
+        if: needs.release-plan.outputs.has_api_checks == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.check-api.outputs.results_id }}
+          merge-multiple: true
+          path: target
+      - name: Require matching package and API results
+        run: uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py finalize
+      - name: Preserve the validated release for the isolated publisher
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: bundle
+        with:
+          compression-level: 0
+          name: validated-release-${{ github.run_attempt }}
+          path: |
+            target/release-plan.json
+            target/release-docs-archives/*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (always()) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check validation results
+        shell: bash
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          printf 'Validation results: %s\n' "$RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) exit 1 ;;
+            esac
+          done
+    needs:
+      - prek
+      - rust-clippy
+      - rust-tests
+      - release-plan
+      - build-assets
+      - check-api
+      - validate-packages
+      - release-validation
+
+  publish:
+    name: Publish releases
+    needs:
+      - release-plan
+      - release-validation
+      - ci-gate
+    if: |-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && needs.release-plan.result == 'success' &&
+          needs.release-plan.outputs.has_publication == 'true' &&
+          needs.release-validation.result == 'success' && needs.ci-gate.result == 'success' &&
+          github.event_name != 'pull_request' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: crate-publishing
+    permissions:
+      contents: read
+    outputs:
+      admitted: ${{ steps.publish.outputs.admitted }}
+    concurrency:
+      group: crate-publishing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: 1.100.0
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: 0.13.9
+          enable-cache: false
+      - name: Prepare Python before running release commands
+        run: uv python install 3.15.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.release-validation.outputs.bundle_id }}
+          merge-multiple: true
+          path: target
+      - name: Download native build archives
+        if: needs.release-plan.outputs.has_archives == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: release-asset-*
+          path: target/release-assets
+          merge-multiple: false
+      - name: Publish validated crates and documentation
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN_PUBLISH }}
+          CARGO_REGISTRY_CREDENTIAL_PROVIDER: cargo:token
+        run: uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py publish --checkpoint
+      - name: Publish validated assets
+        id: publish-assets
+        run: uv run --no-project --python 3.15.2 --no-python-downloads python .github/scripts/release.py publish-assets --checkpoint
+        if: steps.publish.outputs.assets == 'true'
+
+  release-complete:
+    name: Record completed release
+    needs: publish
+    if: |-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (!cancelled() && needs.publish.result == 'success' &&
+          needs.publish.outputs.admitted == 'true' &&
+          github.event_name != 'pull_request' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: crate-release-completion
+      cancel-in-progress: false
+    steps:
+      - name: Advance completion marker without running project code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # Use workflow context, never an artifact or output supplied by the build runner.
+          ref="refs/heads/automation/crate-release"
+          api="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$api/git/matching-refs/heads/automation/crate-release" \
+            --jq '.[] | select(.ref == "refs/heads/automation/crate-release") | .object.sha')
+          if [[ -z "$current" ]]; then
+            gh api --method POST "$api/git/refs" -f "ref=$ref" -f "sha=$RELEASE_REVISION"
+          else
+            # Completion jobs may run out of order. An older success must not undo a newer one.
+            status=$(gh api "$api/compare/$current...$RELEASE_REVISION" --jq '.status')
+            case "$status" in
+              identical|behind) echo "Release already covered by the completion marker." ;;
+              ahead)
+                jq -n --arg sha "$RELEASE_REVISION" '{sha: $sha, force: false}' |
+                  gh api --method PATCH "$api/git/refs/heads/automation/crate-release" --input -
+                ;;
+              *) echo "Release checkpoint history diverged; reconcile it before retrying." >&2; exit 1 ;;
+            esac
+          fi

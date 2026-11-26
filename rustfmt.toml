@@ -1,2 +1,4 @@
 # AUTOFILE
+# Key: rust.format-config
+# Generated file. Update through the repository template.
 edition = "2024"

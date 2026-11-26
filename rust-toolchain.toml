@@ -1,0 +1,6 @@
+# AUTOFILE
+# Key: rust.toolchain
+# Generated file. Update through the repository template.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
