@@ -1,0 +1,76 @@
+# === AUTOBLOCK START: SHARED-TOOL-VERSIONS ===
+# Updated through the repository template. Do not edit this block.
+# Keep project-only pins outside this block, using unique names.
+# Shared pins for shell installation and generated projects.
+# Apply security updates promptly; exact pins do not update themselves.
+# Tool releases and external registry dependencies must satisfy min_publish_age.
+# Read values with zetch, for example: zetch read tool_versions.toml uv_version
+# Project dependencies and MSRV remain project-owned.
+
+# Minimum release age for tool updates and Cargo dependency resolution.
+min_publish_age = "3 days"
+
+# Compilers and interpreters.
+rust_version = "1.100.0"
+# Nightly is needed for the workspace's unstable rustdoc options.
+rustdoc_toolchain = "nightly-2026-11-24"
+python_version = "3.15.2"
+
+# Command-line tools.
+# Bootstrap reads this one field before Zetch exists. Keep a double-quoted X.Y.Z value.
+zetch_version = "0.1.0"
+jq_version = "1.8.2"
+gh_version = "2.105.0"
+binstall_version = "1.28.0"
+kache_version = "2.3.0"
+wild_version = "0.11.0"
+cargo_deny_version = "0.22.0" # Keep cargo_deny_rev on this release.
+delta_version = "0.22.0"
+just_version = "1.59.0"
+uv_version = "0.13.9"
+prek_version = "0.5.11"
+# Verify the downloaded Linux x86_64 Prek archive before running it; update with prek_version.
+prek_linux_x86_64_sha256 = "a4ff4c70aef6f21925aa52b82d0746095fbd66893ac3b053e859f6d3454c16ae"
+nextest_version = "0.9.152"
+semver_checks_rev = "91ba462890a50bdd0600c0cee3045a1c4526d708"
+
+# GitHub Actions are pinned to immutable commits.
+cache = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" # v6.1.0
+checkout = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+prek_action = "j178/prek-action@7b101f8338a08d2bd6fdb3625e4e7692428763a3" # v3.1.1
+rust_toolchain = "dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca" # upstream stable branch (no versioned release tag)
+rust_cache = "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0" # v2.9.3
+install_nextest = "taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c" # v2.90.8
+setup_uv = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d" # v10.4.0
+upload_artifact = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9" # v7.0.2
+download_artifact = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333" # v8.0.2
+
+# Pre-commit tools and their source repositories.
+actionlint_repo = "https://github.com/rhysd/actionlint"
+actionlint_rev = "914e7df21a07ef503a81201c76d2b11c789d3fca" # v1.7.12
+cargo_deny_repo = "https://github.com/EmbarkStudios/cargo-deny"
+cargo_deny_rev = "6d512893fcfea934e8e69c5df44132a4970c42d0" # 0.22.0
+
+# CI runner labels.
+linux_runner = "ubuntu-26.04"
+linux_arm_runner = "ubuntu-26.04-arm"
+macos_runner = "macos-26"
+
+# Native test services on Ubuntu 26.04. Server/client packages use the same revision.
+pgdg_apt_key_fingerprint = "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"
+pgdg_apt_key_url = "https://www.postgresql.org/media/keys/ACCC4CF8.asc"
+postgres_major_version = 19
+postgres_apt_version = "19.0-2.pgdg26.04+1"
+redis_apt_version = "5:8.0.5-1ubuntu0.1"
+
+# Multi-platform asset builders. Update these digests alongside rust_version.
+# When updating, check libc on both architectures and refresh the baseline descriptions.
+# These are base-image versions: recipe package installs can upgrade system libraries.
+# Check built artifacts on their intended runtimes before raising the libc baseline.
+rust_glibc_build_image = "rust:1.100.0-trixie@sha256:e19840879045c951c905d0eaa9887f3439c62000e429963371b376bac8d38c31"
+rust_glibc_build_baseline = "Debian 13.7 / glibc 2.41 (package versions verified on AMD64 and ARM64)."
+rust_musl_build_image = "rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33"
+rust_musl_build_baseline = "Alpine 3.24.4 / musl 1.2.6-r3 (package versions verified on AMD64 and ARM64)."
+# === AUTOBLOCK END: SHARED-TOOL-VERSIONS ===
+
+# Add project-specific pins here. Entries outside the block are preserved during regeneration.

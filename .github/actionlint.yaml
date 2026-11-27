@@ -1,0 +1,13 @@
+# === AUTOBLOCK START: ACTIONLINT-HOSTED-RUNNER-COMPATIBILITY ===
+# Lint-only compatibility for GitHub-hosted runner labels.
+# The pinned actionlint can lag behind GitHub's runner catalog.
+# Despite its name, self-hosted-runner.labels also allows extra hosted labels.
+# This does not select self-hosted runners or change where CI jobs run.
+# The workflow's runs-on setting selects the actual runner.
+# The generator adds the shared Linux labels and preserves project labels.
+# Once the pinned actionlint recognizes both shared labels, remove this
+# workaround in the generator; retain any project-specific labels.
+# === AUTOBLOCK END: ACTIONLINT-HOSTED-RUNNER-COMPATIBILITY ===
+
+self-hosted-runner:
+  labels: [ubuntu-26.04, ubuntu-26.04-arm]
