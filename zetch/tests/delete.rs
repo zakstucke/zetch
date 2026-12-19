@@ -124,14 +124,14 @@ fn cases() -> Vec<Case> {
         &["ree.roo.0"],
         "yaml",
         "ree:\n  roo:\n  - bar\n  - baz",
-        "ree:\n  roo:\n\n  - baz",
+        "ree:\n  roo:\n  - baz",
     ));
     v.push(c(
         "nested_arr_mid_yaml2",
         &["ree.roo.0"],
         "yaml",
         "ree: {roo: [bar, baz]}",
-        "ree: {roo: [ baz]}",
+        "ree: {roo: [baz]}",
     ));
     v.push(c(
         "nested_arr_mid_toml1",
