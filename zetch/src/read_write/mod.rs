@@ -9,3 +9,4 @@ mod traverser;
 mod utils;
 
 pub use entry::handle_file_cmd;
+pub use langs::handle_ensure_toml_table_header;

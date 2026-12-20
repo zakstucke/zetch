@@ -7,6 +7,92 @@ use crate::{
     read_write::traverser::{TravNode, Traversable, Traverser},
 };
 
+pub fn handle_ensure_toml_table_header(
+    path: &[&str],
+    contents: &str,
+) -> Result<Option<String>, Error> {
+    // Keep partial conversions local until the whole path succeeds.
+    let mut document = contents
+        .parse::<toml_edit::DocumentMut>()
+        .context(Error::InternalError)?;
+    let mut parent = document.as_table_mut();
+
+    let mut changed = false;
+    let mut path = path.iter().copied().peekable();
+    while let Some(name) = path.next() {
+        let last = path.peek().is_none();
+        if !parent.contains_key(name) {
+            let mut table = Table::new();
+            table.set_implicit(!last);
+            parent.insert(name, Item::Table(table));
+            changed = true;
+        }
+        let (mut key, item) = parent
+            .get_key_value_mut(name)
+            .expect("existing or inserted key");
+        if item.is_array() {
+            // Child table headers require expanding the entire inline array to [[...]].
+            let tables = std::mem::take(item).into_array_of_tables().map_err(|_| {
+                zerr!(
+                    Error::FilePathError,
+                    "Expected a nonempty array of TOML tables at key {name:?}."
+                )
+            })?;
+            *item = Item::ArrayOfTables(tables);
+            key.leaf_decor_mut().clear();
+            key.dotted_decor_mut().clear();
+            changed = true;
+        }
+        if let Item::ArrayOfTables(tables) = item {
+            // Only arrays interpret the next segment as an index; table keys stay literal.
+            let Some(index) = path.next() else { break };
+            let index = index
+                .parse::<usize>()
+                .map_err(|_| zerr!(Error::FilePathError, "Invalid TOML array index {index:?}."))?;
+            parent = tables.get_mut(index).ok_or_else(|| {
+                zerr!(
+                    Error::FilePathError,
+                    "TOML array index {index} is out of bounds."
+                )
+            })?;
+            continue;
+        }
+        if let Some(inline) = item.as_inline_table_mut() {
+            // Keep surrounding comments when this table gets a header.
+            let suffix = inline.decor().suffix().cloned();
+            let mut table = std::mem::take(inline).into_table();
+            if let Some(prefix) = key.leaf_decor().prefix() {
+                table.decor_mut().set_prefix(prefix.clone());
+            }
+            if let Some(suffix) = suffix {
+                table.decor_mut().set_suffix(suffix);
+            }
+            // Emit ancestor values as dotted keys, avoiding extra parent headers.
+            table.set_implicit(!last);
+            table.set_dotted(!last);
+            *item = Item::Table(table);
+            key.leaf_decor_mut().clear();
+            key.dotted_decor_mut().clear();
+            changed = true;
+        }
+        let kind = item.type_name();
+        let child = item.as_table_mut().ok_or_else(|| {
+            zerr!(
+                Error::FilePathError,
+                "Expected a TOML table at key {name:?}, found {kind}."
+            )
+        })?;
+        if last && (child.is_dotted() || child.is_implicit()) {
+            child.set_dotted(false);
+            child.set_implicit(false);
+            changed = true;
+        }
+        parent = child;
+    }
+
+    Ok(changed.then(|| document.to_string()))
+}
+
 pub type TomlTraverser<'t> = Traverser<Active<'t>>;
 
 #[derive(Debug)]

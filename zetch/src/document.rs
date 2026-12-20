@@ -11,7 +11,10 @@ use serde_json::Value;
 use crate::{
     Result,
     prelude::*,
-    read_write::{delete::handle_delete, filetype::FileType, put::handle_put, read::handle_read},
+    read_write::{
+        delete::handle_delete, filetype::FileType, handle_ensure_toml_table_header,
+        put::handle_put, read::handle_read,
+    },
 };
 
 /// The path segment the put core interprets as "append to this array".
@@ -123,6 +126,26 @@ impl Document {
         self.put_inner(path, value, false)
     }
 
+    /// Create a TOML `[table]` header or expand an inline table or array of inline tables.
+    ///
+    /// Arrays use `[[table]]` headers and must be nonempty. Array indexes must already exist.
+    /// Returns `true` if changed. Preserves values; other leaf tables stay inline.
+    /// Errors for non-TOML documents or incompatible values.
+    pub fn ensure_toml_table_header(
+        &mut self,
+        path: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<bool> {
+        if self.filetype != FileType::Toml {
+            return Err(zerr!(
+                Error::FileCmdUsageError,
+                "ensure_toml_table_header requires a TOML document."
+            ));
+        }
+        let owned = owned_path(path);
+        let contents = handle_ensure_toml_table_header(&borrowed_path(&owned), &self.contents)?;
+        Ok(self.apply_contents(contents))
+    }
+
     /// Put `value` at `path` only if nothing is already there, the classic "seed a default"
     /// operation. Returns `true` if the value was written, `false` if a value already existed.
     pub fn put_if_missing(
@@ -169,20 +192,15 @@ impl Document {
         allow_append: bool,
     ) -> Result<bool> {
         let value = serde_json::to_value(value).context(Error::InvalidPutValue)?;
-        if let Some(new_contents) = handle_put(
+        let contents = handle_put(
             &value,
             refs,
             self.filetype,
             &self.contents,
             only_if_missing,
             allow_append,
-        )? {
-            self.contents = new_contents;
-            self.dirty = true;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        )?;
+        Ok(self.apply_contents(contents))
     }
 
     /// Get the value at `path`, or `None` if `path` does not resolve to a value (a key/index
@@ -220,12 +238,17 @@ impl Document {
     pub fn delete(&mut self, path: impl IntoIterator<Item = impl AsRef<str>>) -> Result<bool> {
         let owned = owned_path(path);
         let refs = borrowed_path(&owned);
-        if let Some(new_contents) = handle_delete(&refs, self.filetype, &self.contents)? {
-            self.contents = new_contents;
+        let contents = handle_delete(&refs, self.filetype, &self.contents)?;
+        Ok(self.apply_contents(contents))
+    }
+
+    fn apply_contents(&mut self, contents: Option<String>) -> bool {
+        if let Some(contents) = contents {
+            self.contents = contents;
             self.dirty = true;
-            Ok(true)
+            true
         } else {
-            Ok(false)
+            false
         }
     }
 
