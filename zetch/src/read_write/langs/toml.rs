@@ -7,7 +7,10 @@ use crate::{
     read_write::traverser::{TravNode, Traversable, Traverser},
 };
 
-pub fn handle_ensure_toml_section(path: &[&str], contents: &str) -> Result<Option<String>, Error> {
+pub fn handle_ensure_toml_table_header(
+    path: &[&str],
+    contents: &str,
+) -> Result<Option<String>, Error> {
     // Keep partial conversions local until the whole path succeeds.
     let mut document = contents
         .parse::<toml_edit::DocumentMut>()
@@ -28,7 +31,7 @@ pub fn handle_ensure_toml_section(path: &[&str], contents: &str) -> Result<Optio
             .get_key_value_mut(name)
             .expect("existing or inserted key");
         if item.is_array() {
-            // Child sections require expanding the entire inline array to [[...]].
+            // Child table headers require expanding the entire inline array to [[...]].
             let tables = std::mem::take(item).into_array_of_tables().map_err(|_| {
                 zerr!(
                     Error::FilePathError,

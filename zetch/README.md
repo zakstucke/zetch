@@ -147,14 +147,14 @@ Other handle conveniences: `save_as(path)` (write any document, including string
 to a chosen file), `open_as(path, filetype)` (force the filetype when the extension is wrong or
 absent), and `Display` (prints the current contents).
 
-Use `ensure_toml_section` to create a TOML section or expand an existing inline table.
-Existing nonempty arrays of inline tables expand into `[[section]]` entries.
+Use `ensure_toml_table_header` to create a TOML table header or expand an existing
+inline table. Existing nonempty arrays of inline tables expand into `[[table]]` headers.
 
 ```rust
 use zetch::{Document, FileType};
 
 let mut doc = Document::from_str("", FileType::Toml)?;
-doc.ensure_toml_section(["workspace", "lints", "rust"])?;
+doc.ensure_toml_table_header(["workspace", "lints", "rust"])?;
 doc.put_if_missing(["workspace", "lints", "rust", "unknown_lints"], "allow")?;
 # Ok::<(), zetch::Error>(())
 ```
@@ -167,7 +167,7 @@ unknown_lints = "allow"
 ```
 
 Values are preserved and other leaf tables stay inline.
-Does nothing if `path` already names a `[section]` or `[[section]]`.
+Does nothing if `path` already has a table header.
 
 A one-shot read or edit of a file is still a one-liner via the handle:
 

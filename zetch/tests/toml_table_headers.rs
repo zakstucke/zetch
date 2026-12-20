@@ -4,17 +4,17 @@ use zetch::{Document, Error, FileType};
 
 fn assert_no_op(doc: &mut Document, path: &[&str]) {
     let output = doc.as_str().to_owned();
-    assert!(!doc.ensure_toml_section(path).unwrap());
+    assert!(!doc.ensure_toml_table_header(path).unwrap());
     assert_eq!(doc.as_str(), output);
     let mut reparsed = Document::from_str(&output, FileType::Toml).unwrap();
-    assert!(!reparsed.ensure_toml_section(path).unwrap());
+    assert!(!reparsed.ensure_toml_table_header(path).unwrap());
     assert_eq!(reparsed.as_str(), output);
 }
 
 #[test]
-fn creates_only_the_requested_empty_section() {
+fn creates_only_the_requested_empty_table() {
     let mut doc = Document::from_str("", FileType::Toml).unwrap();
-    assert!(doc.ensure_toml_section(["foo", "bar"]).unwrap());
+    assert!(doc.ensure_toml_table_header(["foo", "bar"]).unwrap());
     assert_eq!(doc.as_str(), "[foo.bar]\n");
     assert_eq!(doc.read(["foo", "bar"]).unwrap(), json!({}));
     assert_no_op(&mut doc, &["foo", "bar"]);
@@ -22,13 +22,13 @@ fn creates_only_the_requested_empty_section() {
 }
 
 #[test]
-fn ordinary_writes_fill_sections_and_keep_leaf_objects_inline() {
+fn ordinary_writes_fill_tables_and_keep_leaf_objects_inline() {
     let mut doc = Document::from_str("", FileType::Toml).unwrap();
-    doc.ensure_toml_section(["workspace", "lints", "rust"])
+    doc.ensure_toml_table_header(["workspace", "lints", "rust"])
         .unwrap();
     doc.put_if_missing(["workspace", "lints", "rust", "unknown_lints"], "allow")
         .unwrap();
-    doc.ensure_toml_section(["workspace", "lints", "clippy"])
+    doc.ensure_toml_table_header(["workspace", "lints", "clippy"])
         .unwrap();
     let value = json!({"level": "warn", "priority": -1});
     doc.put(["workspace", "lints", "clippy", "pedantic"], &value)
@@ -72,9 +72,9 @@ fn ordinary_put_methods_still_create_inline_tables(#[case] only_if_missing: bool
 }
 
 #[rstest]
-#[case::section_with_comments("[foo.bar] # policy\nx = 1 # x\n")]
-#[case::section_with_crlf("[foo.bar]\r\nx = 1 # policy\r\n")]
-#[case::section_under_dotted_parent(
+#[case::table_with_comments("[foo.bar] # policy\nx = 1 # x\n")]
+#[case::table_with_crlf("[foo.bar]\r\nx = 1 # policy\r\n")]
+#[case::table_under_dotted_parent(
     r#"foo.x = 1
 [foo.bar]
 y = 2
@@ -88,7 +88,7 @@ y = 2
 y = 2
 "#
 )]
-fn existing_sections_are_byte_identical(#[case] source: &str) {
+fn existing_table_headers_are_byte_identical(#[case] source: &str) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     assert_no_op(&mut doc, &["foo", "bar"]);
     assert_eq!(doc.as_str(), source);
@@ -108,7 +108,7 @@ b = 2, # b
 fn converts_inline_dotted_and_implicit_tables(#[case] source: &str) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let values = doc.read([] as [&str; 0]).unwrap();
-    assert!(doc.ensure_toml_section(["foo", "bar"]).unwrap());
+    assert!(doc.ensure_toml_table_header(["foo", "bar"]).unwrap());
     assert!(doc.as_str().contains("[foo.bar]"));
     assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
     assert_no_op(&mut doc, &["foo", "bar"]);
@@ -130,7 +130,7 @@ fn converts_inline_dotted_and_implicit_tables(#[case] source: &str) {
     vec!["foo", "settings"],
     "[foo.settings]"
 )]
-#[case::existing_section(
+#[case::existing_table_header(
     r#"[foo]
 # policy
 settings = { x = 1 } # settings
@@ -155,7 +155,7 @@ fn preserves_comments_around_expanded_inline_tables(
 ) {
     let values: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    assert!(doc.ensure_toml_section(&path).unwrap());
+    assert!(doc.ensure_toml_table_header(&path).unwrap());
     let expected = format!("# policy\n{header} # settings\n");
     assert!(
         doc.as_str().contains(&expected),
@@ -170,7 +170,7 @@ fn preserves_comments_around_expanded_inline_tables(
 #[rstest]
 #[case::inline_parent("foo = { bar = [{ x = 1 }, { x = 2 }], other = { custom = 'keep' } }\n")]
 #[case::dotted_parent("foo.bar = [{ x = 1 }, { x = 2 }]\nfoo.other = 3\n")]
-#[case::existing_section(
+#[case::existing_table_header(
     r#"[foo]
 bar = [{ x = 1 }, { x = 2 }]
 other = 3
@@ -192,7 +192,7 @@ y = 2, }, # first
 fn converts_existing_arrays_of_tables(#[case] source: &str) {
     let values: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    assert!(doc.ensure_toml_section(["foo", "bar"]).unwrap());
+    assert!(doc.ensure_toml_table_header(["foo", "bar"]).unwrap());
     assert!(doc.as_str().contains("[[foo.bar]]"));
     assert_eq!(toml::from_str::<toml::Value>(doc.as_str()).unwrap(), values);
     assert_no_op(&mut doc, &["foo", "bar"]);
@@ -205,7 +205,7 @@ fn array_conversion_keeps_inline_children_and_supports_ordinary_writes() {
         FileType::Toml,
     )
     .unwrap();
-    assert!(doc.ensure_toml_section(["items"]).unwrap());
+    assert!(doc.ensure_toml_table_header(["items"]).unwrap());
     assert_eq!(
         doc.as_str(),
         r#"[[items]]
@@ -261,14 +261,14 @@ x = 1
 x = 2
 "#
 )]
-fn expands_sections_in_the_selected_array_element(
+fn expands_tables_in_the_selected_array_element(
     #[case] source: &str,
     #[values("0", "1")] index: &str,
 ) {
     let values: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let path = ["items", index, "settings"];
-    assert!(doc.ensure_toml_section(path).unwrap());
+    assert!(doc.ensure_toml_table_header(path).unwrap());
     assert_eq!(doc.as_str().matches("[items.settings]\n").count(), 1);
     assert_eq!(toml::from_str::<toml::Value>(doc.as_str()).unwrap(), values);
     assert_no_op(&mut doc, &path);
@@ -283,13 +283,13 @@ id = 1
 id = 2
 "#
 )]
-fn creates_sections_in_existing_array_elements(#[case] source: &str, #[values(0, 1)] index: usize) {
+fn creates_tables_in_existing_array_elements(#[case] source: &str, #[values(0, 1)] index: usize) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let mut values = doc.read([] as [&str; 0]).unwrap();
     values["items"][index]["settings"] = json!({"nested": {}});
     let index = index.to_string();
     let path = ["items", &index, "settings", "nested"];
-    assert!(doc.ensure_toml_section(path).unwrap());
+    assert!(doc.ensure_toml_table_header(path).unwrap());
     assert!(doc.as_str().contains("[items.settings.nested]"));
     assert!(!doc.as_str().contains("[items.settings]\n"));
     assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
@@ -302,7 +302,7 @@ fn traverses_nested_arrays_and_keeps_unselected_children_inline() {
     let values: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let path = ["items", "0", "children", "1", "settings"];
-    assert!(doc.ensure_toml_section(path).unwrap());
+    assert!(doc.ensure_toml_table_header(path).unwrap());
     assert!(doc.as_str().contains("[items.children.settings]"));
     assert!(doc.as_str().contains("settings = {x=1}"));
     assert!(doc.as_str().contains("leaf = {y=3}"));
@@ -323,7 +323,10 @@ x = 2
 fn can_target_an_array_element(#[case] source: &str, #[case] changed: bool) {
     let values: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    assert_eq!(doc.ensure_toml_section(["items", "0"]).unwrap(), changed);
+    assert_eq!(
+        doc.ensure_toml_table_header(["items", "0"]).unwrap(),
+        changed
+    );
     assert_eq!(toml::from_str::<toml::Value>(doc.as_str()).unwrap(), values);
     if !changed {
         assert_eq!(doc.as_str(), source);
@@ -340,7 +343,7 @@ fn rejects_invalid_array_indexes_without_changes(
 ) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     assert!(matches!(
-        doc.ensure_toml_section(["items", index, "settings"]),
+        doc.ensure_toml_table_header(["items", index, "settings"]),
         Err(Error::FilePathError(_))
     ));
     assert_eq!(doc.as_str(), source);
@@ -356,7 +359,7 @@ fn migration_keeps_values_and_unselected_leaf_tables_inline() {
             .unwrap()
     );
     for language in ["rust", "clippy"] {
-        assert!(doc.ensure_toml_section(["lints", language]).unwrap());
+        assert!(doc.ensure_toml_table_header(["lints", language]).unwrap());
     }
     assert!(
         doc.as_str()
@@ -373,16 +376,18 @@ fn migration_keeps_values_and_unselected_leaf_tables_inline() {
 fn nested_conversion_omits_empty_parent_headers() {
     let mut doc =
         Document::from_str("foo = { bar = { bash = { x = 1 } } }\n", FileType::Toml).unwrap();
-    doc.ensure_toml_section(["foo", "bar", "bash"]).unwrap();
+    doc.ensure_toml_table_header(["foo", "bar", "bash"])
+        .unwrap();
     assert_eq!(doc.as_str(), "[foo.bar.bash]\nx = 1\n");
     assert_no_op(&mut doc, &["foo", "bar", "bash"]);
 }
 
 #[test]
-fn creates_missing_sections_beneath_inline_parents() {
+fn creates_missing_tables_beneath_inline_parents() {
     let mut doc =
         Document::from_str("foo = { bar = { x = 1 }, other = 2 }\n", FileType::Toml).unwrap();
-    doc.ensure_toml_section(["foo", "bar", "bash"]).unwrap();
+    doc.ensure_toml_table_header(["foo", "bar", "bash"])
+        .unwrap();
     assert_eq!(
         doc.read([] as [&str; 0]).unwrap(),
         json!({"foo": {"bar": {"x": 1, "bash": {}}, "other": 2}})
@@ -398,17 +403,17 @@ fn preserves_toml_specific_values() {
     let source = "table = { date = 1979-05-27T07:32:00Z, number = 0xDEAD_BEEF, float = +inf, string = '''literal # text''' }\n";
     let before: toml::Value = toml::from_str(source).unwrap();
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    doc.ensure_toml_section(["table"]).unwrap();
+    doc.ensure_toml_table_header(["table"]).unwrap();
     assert_eq!(toml::from_str::<toml::Value>(doc.as_str()).unwrap(), before);
     assert_no_op(&mut doc, &["table"]);
 }
 
 #[rstest]
-#[case::existing_section("[foo]\nx = 1 # x\n")]
+#[case::existing_table_header("[foo]\nx = 1 # x\n")]
 #[case::dotted_parent("foo.x = 1 # x\n")]
-fn creates_sections_under_existing_parents(#[case] source: &str) {
+fn creates_tables_under_existing_parents(#[case] source: &str) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    doc.ensure_toml_section(["foo", "bar"]).unwrap();
+    doc.ensure_toml_table_header(["foo", "bar"]).unwrap();
     assert!(doc.as_str().contains("[foo.bar]"));
     assert_eq!(doc.read(["foo", "x"]).unwrap(), json!(1));
     assert_eq!(doc.read(["foo", "bar"]).unwrap(), json!({}));
@@ -430,10 +435,10 @@ a.y = 3"#
 fn preserves_values_while_allowing_reformatting(#[case] source: &str) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let mut values = doc.read([] as [&str; 0]).unwrap();
-    values["new"] = json!({"section": {}});
-    doc.ensure_toml_section(["new", "section"]).unwrap();
+    values["new"] = json!({"table": {}});
+    doc.ensure_toml_table_header(["new", "table"]).unwrap();
     assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
-    assert_no_op(&mut doc, &["new", "section"]);
+    assert_no_op(&mut doc, &["new", "table"]);
 }
 
 #[rstest]
@@ -441,7 +446,7 @@ fn preserves_values_while_allowing_reformatting(#[case] source: &str) {
 #[case::keys_requiring_escaping(vec!["a]\n[evil", "quoted\"key"])]
 fn path_segments_are_literal_table_keys(#[case] path: Vec<&str>) {
     let mut doc = Document::from_str("", FileType::Toml).unwrap();
-    doc.ensure_toml_section(&path).unwrap();
+    doc.ensure_toml_table_header(&path).unwrap();
     assert_eq!(doc.read(&path).unwrap(), json!({}));
     assert_eq!(
         doc.read([] as [&str; 0])
@@ -469,7 +474,7 @@ fn path_segments_are_literal_table_keys(#[case] path: Vec<&str>) {
 fn rejects_conflicting_paths_without_changes(#[case] source: &str, #[case] path: Vec<&str>) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     assert!(matches!(
-        doc.ensure_toml_section(path),
+        doc.ensure_toml_table_header(path),
         Err(Error::FilePathError(_))
     ));
     assert_eq!(doc.as_str(), source);
@@ -481,7 +486,7 @@ fn rejects_conflicting_paths_without_changes(#[case] source: &str, #[case] path:
 fn rejects_other_formats(#[case] filetype: FileType, #[case] source: &str) {
     let mut doc = Document::from_str(source, filetype).unwrap();
     assert!(matches!(
-        doc.ensure_toml_section(["table"]),
+        doc.ensure_toml_table_header(["table"]),
         Err(Error::FileCmdUsageError(_))
     ));
     assert_eq!(doc.as_str(), source);
@@ -491,12 +496,12 @@ fn rejects_other_formats(#[case] filetype: FileType, #[case] source: &str) {
 #[case::created("", "[foo.bar]\n")]
 #[case::converted_table("foo = { bar = { x = 1 } }\n", "[foo.bar]\nx = 1\n")]
 #[case::converted_array("foo = { bar = [{ x = 1 }] }\n", "[[foo.bar]]\nx = 1\n")]
-fn created_and_converted_sections_are_saved(#[case] source: &str, #[case] expected: &str) {
+fn created_and_converted_tables_are_saved(#[case] source: &str, #[case] expected: &str) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, source).unwrap();
     let mut doc = Document::open(&path).unwrap();
-    doc.ensure_toml_section(["foo", "bar"]).unwrap();
+    doc.ensure_toml_table_header(["foo", "bar"]).unwrap();
     doc.save().unwrap();
     assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
 }

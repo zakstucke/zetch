@@ -12,8 +12,8 @@ use crate::{
     Result,
     prelude::*,
     read_write::{
-        delete::handle_delete, filetype::FileType, handle_ensure_toml_section, put::handle_put,
-        read::handle_read,
+        delete::handle_delete, filetype::FileType, handle_ensure_toml_table_header,
+        put::handle_put, read::handle_read,
     },
 };
 
@@ -126,23 +126,23 @@ impl Document {
         self.put_inner(path, value, false)
     }
 
-    /// Create a TOML `[section]` or expand an inline table or array of inline tables.
+    /// Create a TOML `[table]` header or expand an inline table or array of inline tables.
     ///
-    /// Arrays become `[[section]]` and must be nonempty. Array indexes must already exist.
+    /// Arrays use `[[table]]` headers and must be nonempty. Array indexes must already exist.
     /// Returns `true` if changed. Preserves values; other leaf tables stay inline.
     /// Errors for non-TOML documents or incompatible values.
-    pub fn ensure_toml_section(
+    pub fn ensure_toml_table_header(
         &mut self,
         path: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> Result<bool> {
         if self.filetype != FileType::Toml {
             return Err(zerr!(
                 Error::FileCmdUsageError,
-                "ensure_toml_section requires a TOML document."
+                "ensure_toml_table_header requires a TOML document."
             ));
         }
         let owned = owned_path(path);
-        let contents = handle_ensure_toml_section(&borrowed_path(&owned), &self.contents)?;
+        let contents = handle_ensure_toml_table_header(&borrowed_path(&owned), &self.contents)?;
         Ok(self.apply_contents(contents))
     }
 
