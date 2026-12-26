@@ -169,6 +169,9 @@ unknown_lints = "allow"
 Values are preserved and other leaf tables stay inline.
 Does nothing if `path` already has a table header.
 
+New sibling sections follow call order. Unsupported comment layouts return
+`Error::UnsupportedCommentLayout` without edits.
+
 A one-shot read or edit of a file is still a one-liner via the handle:
 
 ```rust,no_run

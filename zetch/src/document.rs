@@ -130,7 +130,9 @@ impl Document {
     ///
     /// Arrays use `[[table]]` headers and must be nonempty. Array indexes must already exist.
     /// Returns `true` if changed. Preserves values; other leaf tables stay inline.
-    /// Errors for non-TOML documents or incompatible values.
+    ///
+    /// Ambiguous comment blocks and commented inline arrays return
+    /// [`Error::UnsupportedCommentLayout`]; normalize their comments or use explicit headers first.
     pub fn ensure_toml_table_header(
         &mut self,
         path: impl IntoIterator<Item = impl AsRef<str>>,

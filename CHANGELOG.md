@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- **TOML** — Improved `ensure_toml_table_header` ordering and spacing.
+
 ## 0.1.1
 
 - **TOML** — Added `Document::ensure_toml_table_header` to create missing headers

@@ -11,6 +11,20 @@ fn assert_no_op(doc: &mut Document, path: &[&str]) {
     assert_eq!(reparsed.as_str(), output);
 }
 
+fn assert_same_values(source: &str, doc: &Document) {
+    assert_eq!(
+        toml::from_str::<toml::Value>(doc.as_str()).unwrap(),
+        toml::from_str::<toml::Value>(source).unwrap()
+    );
+}
+
+fn headers(doc: &Document) -> Vec<&str> {
+    doc.as_str()
+        .lines()
+        .filter(|line| line.starts_with('['))
+        .collect()
+}
+
 #[test]
 fn creates_only_the_requested_empty_table() {
     let mut doc = Document::from_str("", FileType::Toml).unwrap();
@@ -72,6 +86,7 @@ fn ordinary_put_methods_still_create_inline_tables(#[case] only_if_missing: bool
 }
 
 #[rstest]
+#[case::unsupported_comments("[foo.bar]\n# One.\n\n# Two.\nx=1\n")]
 #[case::table_with_comments("[foo.bar] # policy\nx = 1 # x\n")]
 #[case::table_with_crlf("[foo.bar]\r\nx = 1 # policy\r\n")]
 #[case::table_under_dotted_parent(
@@ -107,7 +122,7 @@ fn existing_table_headers_are_byte_identical(#[case] source: &str) {
     b = 2, # b
 } }
 "#,
-    "a = 1 # a\n    # above b\n    b = 2 # b\n"
+    "a = 1 # a\n# above b\nb = 2 # b\n"
 )]
 #[case::interleaved_dotted_keys(
     "foo = { bar.x = 1, # x\n other = 3, # other\n bar.y = 2, # y\n}\n",
@@ -197,14 +212,6 @@ other = 3
 )]
 #[case::interleaved_dotted_keys("foo.bar = [{ a.b = 1, c = 2, a.d = 3 }]\n")]
 #[case::empty_elements("foo.bar = [{}, {}]\n")]
-#[case::multiline_comments(
-    r#"foo = { bar = [
-{ x = 1, # x
-y = 2, }, # first
-{ x = 3 },
-], other = 4 }
-"#
-)]
 #[case::toml_values(
     "foo.bar = [{ date = 1979-05-27T07:32:00Z, number = 0xDEAD_BEEF, float = +inf }]\n"
 )]
@@ -354,7 +361,7 @@ fn can_target_an_array_element(#[case] source: &str, #[case] changed: bool) {
 }
 
 #[rstest]
-#[case::inline_array("items = [{ settings = {} }] # keep\n")]
+#[case::inline_array("items = [{ settings = {} }]\n")]
 #[case::existing_array("[[items]] # keep\nsettings = {}\n")]
 fn rejects_invalid_array_indexes_without_changes(
     #[case] source: &str,
@@ -368,34 +375,10 @@ fn rejects_invalid_array_indexes_without_changes(
     assert_eq!(doc.as_str(), source);
 }
 
-#[rstest]
-#[case::uncommented("lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = { pedantic = { level = 'warn', priority = -1 } }, other = { custom = 'allow' } }\n", vec![])]
-#[case::commented(
-    r#"# lint policy
-lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = {
-    dbg_macro = "deny", # why dbg
-    # above todo
-    todo = "deny", # why todo
-    pedantic = { level = 'warn', priority = -1 }, # group
-    # final note
-}, other = { custom = 'allow' } } # keep this note
-
-[unrelated] # untouched
-value   =   'keep' # value
-"#,
-    vec![
-        "# lint policy\n[lints] # keep this note\n",
-        "dbg_macro = \"deny\" # why dbg\n    # above todo\n    todo = \"deny\" # why todo\n",
-        "pedantic = { level = 'warn', priority = -1 } # group\n    # final note\n",
-        "[unrelated] # untouched\nvalue   =   'keep' # value\n",
-    ]
-)]
-fn migration_keeps_values_and_unselected_leaf_tables_inline(
-    #[case] source: &str,
-    #[case] preserved: Vec<&str>,
-) {
+#[test]
+fn migration_keeps_values_and_unselected_leaf_tables_inline() {
+    let source = "lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = { pedantic = { level = 'warn', priority = -1 } }, other = { custom = 'allow' } }\n";
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
-    let values = doc.read([] as [&str; 0]).unwrap();
     assert!(
         !doc.put(["lints", "rust", "unknown_lints"], "allow")
             .unwrap()
@@ -403,21 +386,11 @@ fn migration_keeps_values_and_unselected_leaf_tables_inline(
     for language in ["rust", "clippy"] {
         assert!(doc.ensure_toml_table_header(["lints", language]).unwrap());
     }
-    assert!(
-        doc.as_str()
-            .contains("pedantic = { level = 'warn', priority = -1 }")
+    assert_eq!(
+        doc.as_str(),
+        "lints.other = { custom = 'allow' }\n\n[lints.rust]\nunknown_lints = 'allow'\ncustom = 'deny'\n\n[lints.clippy]\npedantic = { level = 'warn', priority = -1 }\n"
     );
-    assert!(doc.as_str().contains("other = { custom = 'allow' }"));
-    if preserved.is_empty() {
-        assert_eq!(
-            doc.as_str(),
-            "lints.other = { custom = 'allow' }\n[lints.clippy]\npedantic = { level = 'warn', priority = -1 }\n\n[lints.rust]\nunknown_lints = 'allow'\ncustom = 'deny'\n"
-        );
-    }
-    for text in preserved {
-        assert!(doc.as_str().contains(text), "{doc}");
-    }
-    assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
+    assert_same_values(source, &doc);
     assert_no_op(&mut doc, &["lints", "rust"]);
     assert_no_op(&mut doc, &["lints", "clippy"]);
 }
@@ -514,12 +487,12 @@ fn path_segments_are_literal_table_keys(#[case] path: Vec<&str>) {
 #[case::scalar_in_inline_parent("foo = { bar = 1 }\n", vec!["foo", "bar"])]
 #[case::empty_array("foo = []\n", vec!["foo"])]
 #[case::scalar_array("foo = [1, 2]\n", vec!["foo"])]
-#[case::mixed_array("foo = [{}, 1]\n", vec!["foo"])]
+#[case::mixed_array("foo = [{}, 1] # keep\n", vec!["foo"])]
 #[case::array_of_arrays("foo = [[{}]]\n", vec!["foo"])]
 #[case::empty_array_in_inline_parent("foo = { bar = [] }\n", vec!["foo", "bar"])]
 #[case::index_into_empty_array("foo = []\n", vec!["foo", "0"])]
 #[case::index_into_mixed_array("foo = [{}, 1]\n", vec!["foo", "0"])]
-#[case::scalar_in_array_element("foo = [{ bar = 1 }] # keep on error\n", vec!["foo", "0", "bar"])]
+#[case::scalar_in_array_element("foo = [{ bar = 1 }]\n", vec!["foo", "0", "bar"])]
 #[case::scalar_ancestor("foo = { bar = 1 } # keep on error\n", vec!["foo", "bar", "bash"])]
 fn rejects_conflicting_paths_without_changes(#[case] source: &str, #[case] path: Vec<&str>) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
@@ -554,4 +527,200 @@ fn created_and_converted_tables_are_saved(#[case] source: &str, #[case] expected
     doc.ensure_toml_table_header(["foo", "bar"]).unwrap();
     doc.save().unwrap();
     assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
+}
+
+#[rstest]
+#[case::source_order(["rust", "clippy"])]
+#[case::reverse_order(["clippy", "rust"])]
+fn repeated_expansion_appends_siblings_in_call_order(#[case] order: [&str; 2]) {
+    let source = "[workspace]\nmembers = []\nlints = { rust = { unsafe_code = 'forbid' }, clippy = { pedantic = { level = 'warn', priority = -1 } } }\n\n[profile.dev]\ndebug = 'line-tables-only' # Project choice.\n";
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    for language in order {
+        let path = ["workspace", "lints", language];
+        assert!(doc.ensure_toml_table_header(path).unwrap());
+        assert_no_op(&mut doc, &path);
+    }
+    let entry = |language| match language {
+        "rust" => "unsafe_code = 'forbid'",
+        _ => "pedantic = { level = 'warn', priority = -1 }",
+    };
+    assert_eq!(
+        doc.as_str(),
+        format!(
+            "[workspace]\nmembers = []\n\n[workspace.lints.{}]\n{}\n\n[workspace.lints.{}]\n{}\n\n[profile.dev]\ndebug = 'line-tables-only' # Project choice.\n",
+            order[0],
+            entry(order[0]),
+            order[1],
+            entry(order[1]),
+        )
+    );
+    assert_same_values(source, &doc);
+    for language in order {
+        assert_no_op(&mut doc, &["workspace", "lints", language]);
+    }
+}
+
+#[test]
+fn root_expansion_appends_after_existing_sections() {
+    let source = "# Package note.\n[package]\nname = 'example'\n";
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    doc.put(["dev-dependencies", "rstest", "workspace"], true)
+        .unwrap();
+    doc.put(["lints", "workspace"], true).unwrap();
+    let values: toml::Value = toml::from_str(doc.as_str()).unwrap();
+    for name in ["dev-dependencies", "lints"] {
+        assert!(doc.ensure_toml_table_header([name]).unwrap());
+        assert_no_op(&mut doc, &[name]);
+    }
+    assert_eq!(
+        doc.as_str(),
+        format!(
+            "{source}\n[dev-dependencies]\nrstest = {{ workspace = true }}\n\n[lints]\nworkspace = true\n"
+        )
+    );
+    assert_eq!(toml::from_str::<toml::Value>(doc.as_str()).unwrap(), values);
+}
+
+#[test]
+fn multiline_expansion_keeps_parent_and_child_comments_attached() {
+    let source = "[workspace]\n# Shared lints.\nlints = { rust = {\n# Rust policy.\nunsafe_code = 'forbid'\n}, clippy = { pedantic = 'warn' } } # Shared policy.\n";
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    for language in ["rust", "clippy"] {
+        assert!(
+            doc.ensure_toml_table_header(["workspace", "lints", language])
+                .unwrap()
+        );
+    }
+    assert_eq!(
+        doc.as_str(),
+        "[workspace]\n\n# Shared lints.\n[workspace.lints] # Shared policy.\n\n[workspace.lints.rust]\n# Rust policy.\nunsafe_code = 'forbid'\n\n[workspace.lints.clippy]\npedantic = 'warn'\n"
+    );
+    assert_same_values(source, &doc);
+}
+
+#[rstest]
+#[case::inline("[parent]\nchild = { a = {x=1}, b = {x=2} }\n")]
+#[case::dotted("[parent]\nchild.a.x=1\nchild.b.x=2\n")]
+fn expansion_follows_existing_descendants_without_reordering_sections(#[case] prefix: &str) {
+    let source = format!(
+        "{prefix}\n[parent.first]\nx=3\n\n[unrelated]\nx   = 4\n\n[parent.last]\nx=5\n\n[end]\nx=6\n"
+    );
+    let mut doc = Document::from_str(&source, FileType::Toml).unwrap();
+    for name in ["a", "b"] {
+        doc.ensure_toml_table_header(["parent", "child", name])
+            .unwrap();
+    }
+    assert_eq!(
+        headers(&doc),
+        [
+            "[parent]",
+            "[parent.first]",
+            "[unrelated]",
+            "[parent.last]",
+            "[parent.child.a]",
+            "[parent.child.b]",
+            "[end]"
+        ]
+    );
+    assert!(doc.as_str().contains("[unrelated]\nx   = 4\n"));
+    assert_same_values(&source, &doc);
+}
+
+#[test]
+fn repeated_expansion_stays_in_the_selected_array_element() {
+    let order = ["b", "a"];
+    let source = "[[items]] # first\nsettings = { a = {x=1}, b = {x=2} }\n\n[items.existing]\nx=3\n\n[[items]] # second\nsettings = { a = {x=4}, b = {x=5} }\n\n[unrelated]\nx=6\n";
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    for index in ["0", "1"] {
+        for name in order {
+            let path = ["items", index, "settings", name];
+            assert!(doc.ensure_toml_table_header(path).unwrap());
+            assert_no_op(&mut doc, &path);
+        }
+    }
+    assert_same_values(source, &doc);
+    assert_eq!(
+        headers(&doc),
+        [
+            "[[items]] # first".to_owned(),
+            "[items.existing]".to_owned(),
+            format!("[items.settings.{}]", order[0]),
+            format!("[items.settings.{}]", order[1]),
+            "[[items]] # second".to_owned(),
+            format!("[items.settings.{}]", order[0]),
+            format!("[items.settings.{}]", order[1]),
+            "[unrelated]".to_owned()
+        ]
+    );
+}
+
+#[rstest]
+#[case::nested_closing_note("w = { child = { x=1,\n# Note.\n} }\n", vec!["w", "child"])]
+#[case::array("foo = { bar = [\n{ x = 1, # x\ny = 2, }, # first\n{ x = 3 },\n], other = 4 }\n", vec!["foo", "bar"])]
+#[case::array_trailing("items = [{x=1}] # Items.\n", vec!["items"])]
+#[case::array_lead("# Items.\nitems = [{x=1}]\n", vec!["items"])]
+#[case::opening_brace("w = { # Parent.\nchild = {x=1} }\n", vec!["w", "child"])]
+#[case::leading_paragraphs("[p]\nx=1\n# disabled = 1\n\n# Child.\nc={x=1}\n", vec!["p", "c"])]
+#[case::entry_paragraphs("w={\n# One.\n\n# Two.\nc={x=1}}\n", vec!["w", "c"])]
+#[case::dotted_paragraphs("[p]\nx=1\n# disabled = 1\n\n# Child.\nc.x=1\n", vec!["p", "c"])]
+#[case::header_boundary("[p]\nx=1\n# Footer.\n\n# Next.\n[q]\ny=2\n", vec!["p", "child"])]
+#[case::later_comma("s={x=1 # First.\n, # Second.\n}\n", vec!["s"])]
+fn unsupported_comment_layouts_fail_without_edits(#[case] source: &str, #[case] path: Vec<&str>) {
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    let err = doc.ensure_toml_table_header(&path).unwrap_err();
+    assert!(matches!(err, Error::UnsupportedCommentLayout(_)));
+    assert!(err.to_string().contains("explicit table headers"));
+    assert_eq!(doc.as_str(), source);
+}
+
+#[test]
+fn comment_guards_ignore_string_contents_and_unselected_inline_values() {
+    let source = "items = [{ text = '# literal', multiline = '''a\n# literal''' }]\nleaf = { a=1,\n# closing note\n}\n";
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    doc.ensure_toml_table_header(["items"]).unwrap();
+    assert!(doc.as_str().contains("leaf = { a=1,\n# closing note\n}"));
+    assert_same_values(source, &doc);
+    assert_no_op(&mut doc, &["items"]);
+}
+
+#[rstest]
+#[case::opening_newline(
+    "settings = {\nvalue = 1, # trailing\n}\n", &["settings"],
+    "[settings]\nvalue = 1 # trailing\n"
+)]
+#[case::later_comma("s = { x=1\n, # c\n}\n", &["s"], "[s]\nx = 1 # c\n")]
+#[case::crlf_boundary(
+    "[b]\r\ny=2\r\n\r\nn={x=1}\r\n\r\n[c]\r\nz=1\r\n", &["b", "n"],
+    "[b]\ny=2\n\n[b.n]\nx = 1\n\n[c]\nz=1\n"
+)]
+#[case::following_section(
+    "[parent]\nchild = {x=1}\n# Next table\n[next] # untouched\nx  =  2\n[last]\nx=3\n", &["parent", "child"],
+    "[parent]\n\n[parent.child]\nx = 1\n\n# Next table\n[next] # untouched\nx  =  2\n[last]\nx=3\n"
+)]
+#[case::existing_first_section_keeps_its_prefix(
+    "d={x=1}\n\n[p]\ny=2\n", &["d"],
+    "\n[p]\ny=2\n\n[d]\nx = 1\n"
+)]
+#[case::normalize_converted_blank_lines(
+    "[p]\ns = {\n\n# First.\na = 1,\n\nb = 2\n}\n\n[q] # untouched\nx  = 'keep'\n\n# Note.\ny=3\n", &["p", "s"],
+    "[p]\n\n[p.s]\n# First.\na = 1\nb = 2\n\n[q] # untouched\nx  = 'keep'\n\n# Note.\ny=3\n"
+)]
+#[case::eof_existing_section("[p]\nx=1\n# disabled = 2", &["q"], "[p]\nx=1\n# disabled = 2\n\n[q]\n")]
+#[case::eof_inline_root(
+    "# Lead.\ndeps = {x=1}\n# other = 2\n", &["deps"],
+    "# other = 2\n\n# Lead.\n[deps]\nx = 1\n"
+)]
+#[case::eof_array_root(
+    "a=[{x=1}]\n[p]\ny=2\n# Footer.", &["a"],
+    "[p]\ny=2\n# Footer.\n\n[[a]]\nx = 1\n"
+)]
+fn generated_headers_have_clean_boundaries(
+    #[case] source: &str,
+    #[case] path: &[&str],
+    #[case] expected: &str,
+) {
+    let mut doc = Document::from_str(source, FileType::Toml).unwrap();
+    assert!(doc.ensure_toml_table_header(path).unwrap());
+    assert_eq!(doc.as_str(), expected);
+    assert_no_op(&mut doc, path);
 }

@@ -14,6 +14,18 @@ pub fn handle_ensure_toml_table_header(
     // Keep partial conversions local until the whole path succeeds.
     let original = toml_edit::Document::parse(contents).context(Error::InternalError)?;
     let mut document = original.clone().into_mut();
+    // The parser numbers explicit headers consecutively. Doubling gives existing
+    // headers even positions and insertion boundaries odd positions. Hidden
+    // tables stay unpositioned because they have no header to arrange or format.
+    let mut append_position = 1;
+    visit_tables_mut(document.as_table_mut(), &mut |table| {
+        if let Some(ordinal) = table.position() {
+            table.set_position(Some(ordinal * 2));
+            append_position = append_position.max(ordinal * 2 + 1);
+        }
+        Ok(())
+    })?;
+    let mut insertion_position = 1;
     let mut original_item = Some(original.as_item());
     let mut parent = document.as_table_mut();
 
@@ -21,9 +33,20 @@ pub fn handle_ensure_toml_table_header(
     let mut path = path.iter().copied().peekable();
     while let Some(name) = path.next() {
         let last = path.peek().is_none();
+        // Append after this parent's descendants. If none have positions, inherit
+        // the chosen boundary; otherwise step past an existing (even) header or
+        // reuse a generated (odd) boundary for the rest of the path.
+        let mut last_position = None;
+        visit_tables_mut(parent, &mut |table| {
+            last_position = last_position.max(table.position());
+            Ok(())
+        })?;
+        insertion_position =
+            last_position.map_or(insertion_position, |pos| pos + isize::from(pos % 2 == 0));
         original_item = original_item.and_then(|item| item.get(name));
         if !parent.contains_key(name) {
             let mut table = Table::new();
+            table.set_position(last.then_some(insertion_position));
             table.set_implicit(!last);
             parent.insert(name, Item::Table(table));
             changed = true;
@@ -32,13 +55,26 @@ pub fn handle_ensure_toml_table_header(
             .get_key_value_mut(name)
             .expect("existing or inserted key");
         if item.is_array() {
+            let commented = value_has_comments(item.as_value().unwrap())
+                || decor_has_comments(key.leaf_decor());
             // Child table headers require expanding the entire inline array to [[...]].
-            let tables = std::mem::take(item).into_array_of_tables().map_err(|_| {
+            let mut tables = std::mem::take(item).into_array_of_tables().map_err(|_| {
                 zerr!(
                     Error::FilePathError,
                     "Expected a nonempty array of TOML tables at key {name:?}."
                 )
             })?;
+            if commented {
+                return Err(zerr!(
+                    Error::UnsupportedCommentLayout,
+                    "{UNSUPPORTED_COMMENTS}"
+                ));
+            }
+            // Sharing a boundary preserves array order: toml_edit's stable sort
+            // keeps each element together with its subsequently expanded children.
+            for table in tables.iter_mut() {
+                table.set_position(Some(insertion_position));
+            }
             *item = Item::ArrayOfTables(tables);
             key.leaf_decor_mut().clear();
             key.dotted_decor_mut().clear();
@@ -63,12 +99,11 @@ pub fn handle_ensure_toml_table_header(
             let original_inline = original_item
                 .and_then(Item::as_inline_table)
                 .expect("converted inline table exists in the source");
-            let mut table = expand_inline_table(inline, original_inline, key.leaf_decor());
+            let mut table = expand_inline_table(inline, original_inline, key.leaf_decor())?;
             // Commented ancestors need visible headers to carry their comments.
-            let commented = [table.decor().prefix(), table.decor().suffix()]
-                .into_iter()
-                .any(|raw| decor_text(raw).contains('#'));
+            let commented = decor_has_comments(table.decor());
             let hide_header = !last && !commented;
+            table.set_position((!hide_header).then_some(insertion_position));
             table.set_implicit(hide_header);
             table.set_dotted(hide_header);
             *item = Item::Table(table);
@@ -84,6 +119,10 @@ pub fn handle_ensure_toml_table_header(
             )
         })?;
         if last && (child.is_dotted() || child.is_implicit()) {
+            for (path, _) in child.get_values() {
+                check_comment_layout(decor_text(path.last().unwrap().leaf_decor().prefix()), "")?;
+            }
+            child.set_position(Some(insertion_position));
             child.set_dotted(false);
             child.set_implicit(false);
             changed = true;
@@ -91,14 +130,150 @@ pub fn handle_ensure_toml_table_header(
         parent = child;
     }
 
-    Ok(changed.then(|| document.to_string()))
+    if !changed {
+        return Ok(None);
+    }
+    finish_header_layout(&mut document, insertion_position, append_position)?;
+    Ok(Some(document.to_string()))
 }
 
 fn decor_text(raw: Option<&RawString>) -> &str {
     raw.and_then(RawString::as_str).unwrap_or_default()
 }
 
-fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: &Decor) -> Table {
+const UNSUPPORTED_COMMENTS: &str = "Cannot expand this TOML comment layout safely. Move or remove the affected comments, or use explicit table headers first.";
+
+fn check_comment_layout(prefix: &str, suffix: &str) -> Result<(), Error> {
+    let mut saw_comment = false;
+    for line in prefix.split_inclusive('\n') {
+        if saw_comment && line.ends_with('\n') && line.trim().is_empty() {
+            return Err(zerr!(
+                Error::UnsupportedCommentLayout,
+                "{UNSUPPORTED_COMMENTS}"
+            ));
+        }
+        saw_comment |= line.trim_start().starts_with('#');
+    }
+    if suffix
+        .split_once('\n')
+        .is_some_and(|(_, rest)| rest.contains('#'))
+    {
+        return Err(zerr!(
+            Error::UnsupportedCommentLayout,
+            "{UNSUPPORTED_COMMENTS}"
+        ));
+    }
+    Ok(())
+}
+
+fn decor_has_comments(decor: &Decor) -> bool {
+    [decor.prefix(), decor.suffix()]
+        .into_iter()
+        .any(|raw| decor_text(raw).contains('#'))
+}
+
+fn value_has_comments(value: &Value) -> bool {
+    decor_has_comments(value.decor())
+        || match value {
+            Value::Array(array) => {
+                decor_text(Some(array.trailing())).contains('#')
+                    || array.iter().any(value_has_comments)
+            }
+            Value::InlineTable(table) => {
+                decor_text(Some(table.trailing())).contains('#')
+                    || table.get_values().iter().any(|(path, value)| {
+                        path.iter().any(|key| {
+                            decor_has_comments(key.leaf_decor())
+                                || decor_has_comments(key.dotted_decor())
+                        }) || value_has_comments(value)
+                    })
+            }
+            _ => false,
+        }
+}
+
+fn visit_tables_mut(
+    table: &mut Table,
+    visit: &mut impl FnMut(&mut Table) -> Result<(), Error>,
+) -> Result<(), Error> {
+    visit(table)?;
+    for (_, item) in table.iter_mut() {
+        match item {
+            Item::Table(child) => visit_tables_mut(child, visit)?,
+            Item::ArrayOfTables(tables) => {
+                for child in tables.iter_mut() {
+                    visit_tables_mut(child, visit)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn finish_header_layout(
+    document: &mut toml_edit::DocumentMut,
+    insertion_position: isize,
+    append_position: isize,
+) -> Result<(), Error> {
+    let mut trailing = String::new();
+    if insertion_position == append_position && decor_text(Some(document.trailing())).contains('#')
+    {
+        decor_text(Some(document.trailing())).clone_into(&mut trailing);
+        if !trailing.ends_with('\n') {
+            trailing.push('\n');
+        }
+        document.set_trailing("");
+    }
+    // Boundary 1 is used only when there are no existing headers. Root values
+    // and EOF comments can still precede the first generated header.
+    let mut starts_document = insertion_position == 1
+        && document.as_table().get_values().is_empty()
+        && trailing.is_empty();
+    visit_tables_mut(document.as_table_mut(), &mut |table| {
+        // Only generated sections and their immediate successor need separators.
+        let generated = table.position() == Some(insertion_position);
+        let following = table.position() == Some(insertion_position + 1);
+        if !generated && !following {
+            return Ok(());
+        }
+        let prefix = decor_text(table.decor().prefix());
+        check_comment_layout(prefix, "")?;
+        let mut prefix = if generated {
+            if prefix.contains('#') {
+                format!("{}\n", prefix.trim())
+            } else {
+                String::new()
+            }
+        } else {
+            prefix.to_owned()
+        };
+        let separated = prefix
+            .split_once('\n')
+            .is_some_and(|(line, _)| line.trim().is_empty());
+        if !starts_document && !separated {
+            prefix.insert(0, '\n');
+        }
+        if generated {
+            // EOF comments stay before the first appended section, separated from it.
+            prefix.insert_str(0, &trailing);
+            trailing.clear();
+            starts_document = false;
+        }
+        table.decor_mut().set_prefix(prefix);
+        Ok(())
+    })
+}
+
+fn expand_inline_table(
+    inline: &InlineTable,
+    original: &InlineTable,
+    key_decor: &Decor,
+) -> Result<Table, Error> {
+    check_comment_layout(
+        decor_text(key_decor.prefix()),
+        decor_text(inline.decor().suffix()),
+    )?;
     // into_table() formats away entry decorations. Copy the visual entries,
     // including dotted keys, while leaving nested values inline.
     let mut table = Table::new();
@@ -121,6 +296,12 @@ fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: 
     let mut prefix = entries.first().map_or("", |(_, (path, _))| {
         decor_text(path.last().unwrap().leaf_decor().prefix())
     });
+    if !entries.is_empty() && prefix.split('\n').next().unwrap_or_default().contains('#') {
+        return Err(zerr!(
+            Error::UnsupportedCommentLayout,
+            "{UNSUPPORTED_COMMENTS}"
+        ));
+    }
     for (index, (_, (path, value))) in entries.iter().enumerate() {
         let (leaf, parents) = path.split_last().expect("inline entry has a key");
         // A comment after a comma is stored on the next key (or in trailing()),
@@ -136,6 +317,8 @@ fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: 
             .into_iter()
             .filter(|text| text.contains('#'))
             .collect();
+
+        check_comment_layout(prefix, &suffix)?;
 
         let mut parent = &mut table;
         for key in parents {
@@ -153,7 +336,8 @@ fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: 
         let mut key = (*leaf).clone();
         key.leaf_decor_mut().clear();
         if prefix.contains('#') {
-            key.leaf_decor_mut().set_prefix(prefix);
+            key.leaf_decor_mut()
+                .set_prefix(format!("{}\n", prefix.trim()));
         }
         let mut value = (*value).clone();
         let decor = value.decor_mut();
@@ -165,6 +349,7 @@ fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: 
     // Empty tables carry their interior comments above the header.
     if entries.is_empty() {
         let trailing = decor_text(Some(inline.trailing()));
+        check_comment_layout(trailing, "")?;
         if trailing.contains('#') {
             let prefix = format!(
                 "{}{}\n",
@@ -174,7 +359,7 @@ fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: 
             table.decor_mut().set_prefix(prefix);
         }
     }
-    table
+    Ok(table)
 }
 
 pub type TomlTraverser<'t> = Traverser<Active<'t>>;
