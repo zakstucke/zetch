@@ -23,6 +23,9 @@ pub enum Error {
     /// A path doesn't match the document's structure.
     #[error("{0}")]
     FilePathError(String),
+    /// The requested edit cannot safely preserve the document's comment layout.
+    #[error("{0}")]
+    UnsupportedCommentLayout(String),
     /// A value cannot be used in the current context.
     #[error("{0}")]
     InvalidPutValue(String),
@@ -53,6 +56,7 @@ impl Error {
             Self::FileNotFound(m) => Self::FileNotFound(f(m)),
             Self::FileSyntaxError(m) => Self::FileSyntaxError(f(m)),
             Self::FilePathError(m) => Self::FilePathError(f(m)),
+            Self::UnsupportedCommentLayout(m) => Self::UnsupportedCommentLayout(f(m)),
             Self::InvalidPutValue(m) => Self::InvalidPutValue(f(m)),
             Self::InternalError(m) => Self::InternalError(f(m)),
         }
