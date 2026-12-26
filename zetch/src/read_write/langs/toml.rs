@@ -1,6 +1,6 @@
 use std::{borrow::BorrowMut, ops::Deref};
 
-use toml_edit::{Formatted, Item, Table, Value};
+use toml_edit::{Decor, Formatted, InlineTable, Item, RawString, Table, Value};
 
 use crate::{
     prelude::*,
@@ -12,15 +12,16 @@ pub fn handle_ensure_toml_table_header(
     contents: &str,
 ) -> Result<Option<String>, Error> {
     // Keep partial conversions local until the whole path succeeds.
-    let mut document = contents
-        .parse::<toml_edit::DocumentMut>()
-        .context(Error::InternalError)?;
+    let original = toml_edit::Document::parse(contents).context(Error::InternalError)?;
+    let mut document = original.clone().into_mut();
+    let mut original_item = Some(original.as_item());
     let mut parent = document.as_table_mut();
 
     let mut changed = false;
     let mut path = path.iter().copied().peekable();
     while let Some(name) = path.next() {
         let last = path.peek().is_none();
+        original_item = original_item.and_then(|item| item.get(name));
         if !parent.contains_key(name) {
             let mut table = Table::new();
             table.set_implicit(!last);
@@ -55,21 +56,21 @@ pub fn handle_ensure_toml_table_header(
                     "TOML array index {index} is out of bounds."
                 )
             })?;
+            original_item = original_item.and_then(|item| item.get(index));
             continue;
         }
         if let Some(inline) = item.as_inline_table_mut() {
-            // Keep surrounding comments when this table gets a header.
-            let suffix = inline.decor().suffix().cloned();
-            let mut table = std::mem::take(inline).into_table();
-            if let Some(prefix) = key.leaf_decor().prefix() {
-                table.decor_mut().set_prefix(prefix.clone());
-            }
-            if let Some(suffix) = suffix {
-                table.decor_mut().set_suffix(suffix);
-            }
-            // Emit ancestor values as dotted keys, avoiding extra parent headers.
-            table.set_implicit(!last);
-            table.set_dotted(!last);
+            let original_inline = original_item
+                .and_then(Item::as_inline_table)
+                .expect("converted inline table exists in the source");
+            let mut table = expand_inline_table(inline, original_inline, key.leaf_decor());
+            // Commented ancestors need visible headers to carry their comments.
+            let commented = [table.decor().prefix(), table.decor().suffix()]
+                .into_iter()
+                .any(|raw| decor_text(raw).contains('#'));
+            let hide_header = !last && !commented;
+            table.set_implicit(hide_header);
+            table.set_dotted(hide_header);
             *item = Item::Table(table);
             key.leaf_decor_mut().clear();
             key.dotted_decor_mut().clear();
@@ -91,6 +92,89 @@ pub fn handle_ensure_toml_table_header(
     }
 
     Ok(changed.then(|| document.to_string()))
+}
+
+fn decor_text(raw: Option<&RawString>) -> &str {
+    raw.and_then(RawString::as_str).unwrap_or_default()
+}
+
+fn expand_inline_table(inline: &InlineTable, original: &InlineTable, key_decor: &Decor) -> Table {
+    // into_table() formats away entry decorations. Copy the visual entries,
+    // including dotted keys, while leaving nested values inline.
+    let mut table = Table::new();
+    *table.decor_mut() = key_decor.clone();
+    table
+        .decor_mut()
+        .set_suffix(decor_text(inline.decor().suffix()));
+    // get_values() groups dotted keys. Source spans recover comma order so
+    // interleaved dotted entries keep their own after-comma comments.
+    let mut entries: Vec<_> = original
+        .get_values()
+        .into_iter()
+        .zip(inline.get_values())
+        .map(|((path, _), entry)| {
+            let position = path.last().unwrap().span().expect("parsed key span").start;
+            (position, entry)
+        })
+        .collect();
+    entries.sort_by_key(|(position, _)| *position);
+    let mut prefix = entries.first().map_or("", |(_, (path, _))| {
+        decor_text(path.last().unwrap().leaf_decor().prefix())
+    });
+    for (index, (_, (path, value))) in entries.iter().enumerate() {
+        let (leaf, parents) = path.split_last().expect("inline entry has a key");
+        // A comment after a comma is stored on the next key (or in trailing()),
+        // but belongs on this value. Later lines belong above the next entry.
+        let (after_comma, next_prefix) = entries.get(index + 1).map_or_else(
+            || (decor_text(Some(inline.trailing())), ""),
+            |(_, (path, _))| {
+                let text = decor_text(path.last().unwrap().leaf_decor().prefix());
+                text.split_once('\n').unwrap_or((text, ""))
+            },
+        );
+        let suffix: String = [decor_text(value.decor().suffix()), after_comma]
+            .into_iter()
+            .filter(|text| text.contains('#'))
+            .collect();
+
+        let mut parent = &mut table;
+        for key in parents {
+            parent = parent
+                .entry_format(key)
+                .or_insert_with(|| {
+                    let mut dotted = Table::new();
+                    dotted.set_dotted(true);
+                    dotted.set_implicit(true);
+                    Item::Table(dotted)
+                })
+                .as_table_mut()
+                .expect("dotted parent");
+        }
+        let mut key = (*leaf).clone();
+        key.leaf_decor_mut().clear();
+        if prefix.contains('#') {
+            key.leaf_decor_mut().set_prefix(prefix);
+        }
+        let mut value = (*value).clone();
+        let decor = value.decor_mut();
+        decor.clear();
+        decor.set_suffix(suffix.trim_end());
+        parent.insert_formatted(&key, Item::Value(value));
+        prefix = next_prefix;
+    }
+    // Empty tables carry their interior comments above the header.
+    if entries.is_empty() {
+        let trailing = decor_text(Some(inline.trailing()));
+        if trailing.contains('#') {
+            let prefix = format!(
+                "{}{}\n",
+                decor_text(table.decor().prefix()),
+                trailing.trim()
+            );
+            table.decor_mut().set_prefix(prefix);
+        }
+    }
+    table
 }
 
 pub type TomlTraverser<'t> = Traverser<Active<'t>>;
