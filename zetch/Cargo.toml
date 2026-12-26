@@ -2,7 +2,7 @@
 name = "zetch"
 repository = "https://github.com/zakstucke/zetch.git"
 description = "Read, write and delete sections of json/yaml/toml files, preserving comments and formatting."
-version = "0.1.0"
+version = "0.1.1"
 keywords = ["json", "yaml", "toml", "cli", "config"]
 readme = "README.md"
 categories = ["command-line-utilities", "config", "parsing"]
