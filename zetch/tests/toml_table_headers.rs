@@ -95,21 +95,30 @@ fn existing_table_headers_are_byte_identical(#[case] source: &str) {
 }
 
 #[rstest]
-#[case::inline_parent("foo = { bar = { x = 1 }, custom = 'keep' } # policy\n")]
-#[case::dotted_keys("foo.bar.x=1 # policy\n")]
-#[case::implicit_parent("[foo.bar.bash]\nx = 1\n")]
+#[case::inline_parent(
+    "foo = { bar = { x = 1 }, custom = 'keep' } # policy\n",
+    "[foo] # policy\n"
+)]
+#[case::dotted_keys("foo.bar.x=1 # policy\n", "x=1 # policy\n")]
+#[case::implicit_parent("[foo.bar.bash]\nx = 1\n", "[foo.bar.bash]\nx = 1\n")]
 #[case::multiline_comments(
     r#"foo = { bar = { a = 1, # a
-b = 2, # b
+    # above b
+    b = 2, # b
 } }
-"#
+"#,
+    "a = 1 # a\n    # above b\n    b = 2 # b\n"
 )]
-#[case::interleaved_dotted_keys("foo = { bar.x = 1, other = 3, bar.y = 2 }\n")]
-fn converts_inline_dotted_and_implicit_tables(#[case] source: &str) {
+#[case::interleaved_dotted_keys(
+    "foo = { bar.x = 1, # x\n other = 3, # other\n bar.y = 2, # y\n}\n",
+    "foo.other = 3 # other\n\n[foo.bar]\nx = 1 # x\ny = 2 # y\n"
+)]
+fn converts_inline_dotted_and_implicit_tables(#[case] source: &str, #[case] preserved: &str) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let values = doc.read([] as [&str; 0]).unwrap();
     assert!(doc.ensure_toml_table_header(["foo", "bar"]).unwrap());
     assert!(doc.as_str().contains("[foo.bar]"));
+    assert!(doc.as_str().contains(preserved), "{doc}");
     assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
     assert_no_op(&mut doc, &["foo", "bar"]);
 }
@@ -121,8 +130,18 @@ fn converts_inline_dotted_and_implicit_tables(#[case] source: &str) {
     "[settings]"
 )]
 #[case::empty_table(
-    "# policy\nsettings = {} # settings\n",
+    "settings = { # policy\n} # settings\n",
     vec!["settings"],
+    "[settings]"
+)]
+#[case::ancestor(
+    "# policy\nsettings = { child = { x = 1 } } # settings\n",
+    vec!["settings", "child"],
+    "[settings]"
+)]
+#[case::ancestor_with_empty_leaf(
+    "# policy\nsettings = { child = {} } # settings\n",
+    vec!["settings", "child"],
     "[settings]"
 )]
 #[case::dotted_key(
@@ -349,9 +368,32 @@ fn rejects_invalid_array_indexes_without_changes(
     assert_eq!(doc.as_str(), source);
 }
 
-#[test]
-fn migration_keeps_values_and_unselected_leaf_tables_inline() {
-    let source = "lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = { pedantic = { level = 'warn', priority = -1 } }, other = { custom = 'allow' } }\n";
+#[rstest]
+#[case::uncommented("lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = { pedantic = { level = 'warn', priority = -1 } }, other = { custom = 'allow' } }\n", vec![])]
+#[case::commented(
+    r#"# lint policy
+lints = { rust = { unknown_lints = 'allow', custom = 'deny' }, clippy = {
+    dbg_macro = "deny", # why dbg
+    # above todo
+    todo = "deny", # why todo
+    pedantic = { level = 'warn', priority = -1 }, # group
+    # final note
+}, other = { custom = 'allow' } } # keep this note
+
+[unrelated] # untouched
+value   =   'keep' # value
+"#,
+    vec![
+        "# lint policy\n[lints] # keep this note\n",
+        "dbg_macro = \"deny\" # why dbg\n    # above todo\n    todo = \"deny\" # why todo\n",
+        "pedantic = { level = 'warn', priority = -1 } # group\n    # final note\n",
+        "[unrelated] # untouched\nvalue   =   'keep' # value\n",
+    ]
+)]
+fn migration_keeps_values_and_unselected_leaf_tables_inline(
+    #[case] source: &str,
+    #[case] preserved: Vec<&str>,
+) {
     let mut doc = Document::from_str(source, FileType::Toml).unwrap();
     let values = doc.read([] as [&str; 0]).unwrap();
     assert!(
@@ -366,7 +408,15 @@ fn migration_keeps_values_and_unselected_leaf_tables_inline() {
             .contains("pedantic = { level = 'warn', priority = -1 }")
     );
     assert!(doc.as_str().contains("other = { custom = 'allow' }"));
-    assert!(!doc.as_str().contains("[lints]\n"));
+    if preserved.is_empty() {
+        assert_eq!(
+            doc.as_str(),
+            "lints.other = { custom = 'allow' }\n[lints.clippy]\npedantic = { level = 'warn', priority = -1 }\n\n[lints.rust]\nunknown_lints = 'allow'\ncustom = 'deny'\n"
+        );
+    }
+    for text in preserved {
+        assert!(doc.as_str().contains(text), "{doc}");
+    }
     assert_eq!(doc.read([] as [&str; 0]).unwrap(), values);
     assert_no_op(&mut doc, &["lints", "rust"]);
     assert_no_op(&mut doc, &["lints", "clippy"]);
