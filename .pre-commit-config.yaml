@@ -19,7 +19,7 @@ repos:
       files: \.rs$|(^|/)rustfmt\.toml$
       pass_filenames: false
 - repo: 'https://github.com/EmbarkStudios/cargo-deny'
-  rev: bca0dde53651ee946720e4540b5ce2610bec8f06
+  rev: ad2e4bfa0993badcdc05f40041a967f181494886
   hooks:
     - id: cargo-deny
       args:

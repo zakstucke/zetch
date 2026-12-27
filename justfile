@@ -77,7 +77,7 @@ publish registry *packages:
         echo "Installing cargo-semver-checks..."
         # https://github.com/obi1kenobi/cargo-semver-checks/pull/1286
         # cargo binstall cargo-semver-checks --no-confirm
-        cargo install --git https://github.com/zakstucke/cargo-semver-checks.git --rev 41344d77f5f04ab5ffaea544e875f8ce1ef113b8 cargo-semver-checks
+        cargo install --git https://github.com/zakstucke/cargo-semver-checks.git --rev 91ba462890a50bdd0600c0cee3045a1c4526d708 cargo-semver-checks
     fi
 
     MEMBER_DIRS=$({{ call_recipe }} _workspace-member-dirs)

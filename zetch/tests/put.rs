@@ -131,7 +131,7 @@ fn cases() -> Vec<Case> {
         &["ree.roo"],
         "yaml",
         "ree:\n  roo:\n  - bar\n  - baz",
-        "ree:\n  roo:\n  hello!\n",
+        "ree:\n  roo: hello!\n",
     ));
     v.push(c(
         "nested_obj_yaml2",
