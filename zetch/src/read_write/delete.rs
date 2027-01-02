@@ -43,11 +43,7 @@ pub fn handle_delete(
                     }
                 }
                 TravNode::Other => {
-                    return Err(raise_invalid_path!(
-                        path,
-                        path.len() - 1,
-                        trav.active_as_serde()?
-                    ));
+                    return Err(raise_invalid_path!(path, path_index));
                 }
             }
         }

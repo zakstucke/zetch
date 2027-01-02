@@ -53,7 +53,7 @@ pub trait Traversable<'r> {
     /// Get the active value as a `TravNode`, indicating if it's an array, object or something else.
     fn active(&self) -> Result<TravNode, Error>;
 
-    /// Get the active value as a `serde_json::Value`, needing for error printing and outputting partials.
+    /// Get the active value as a `serde_json::Value` for read output and equality checks.
     fn active_as_serde(&self) -> Result<serde_json::Value, Error>;
 
     /// Move active to an array child at the given index.

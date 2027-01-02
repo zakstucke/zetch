@@ -52,12 +52,8 @@ pub fn handle_put(
                         std::cmp::Ordering::Equal => push = true,
                         // Out of bounds:
                         std::cmp::Ordering::Greater => {
-                            return Err(raise_invalid_path!(
-                                path,
-                                path.len() - 1,
-                                trav.active_as_serde()?
-                            )
-                            .attach(format!("Array index '{key}' is out of bounds.")));
+                            return Err(raise_invalid_path!(path, path_index)
+                                .attach(format!("Array index '{key}' is out of bounds.")));
                         }
                     }
 
@@ -124,11 +120,7 @@ pub fn handle_put(
                     trav.object_enter(key)?;
                 }
                 TravNode::Other => {
-                    return Err(raise_invalid_path!(
-                        path,
-                        path.len() - 1,
-                        trav.active_as_serde()?
-                    ));
+                    return Err(raise_invalid_path!(path, path_index));
                 }
             }
         }

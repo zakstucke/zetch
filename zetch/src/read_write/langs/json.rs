@@ -115,10 +115,10 @@ impl<'r> Traversable<'r> for JsonTraverser<'_, 'r> {
         self.with_active(|active| {
             if let fjson::ast::ValueToken::Array(arr) = active {
                 let mut value_index = 0;
-                for info in arr.iter_mut() {
+                for (ast_index, info) in arr.iter().enumerate() {
                     if let fjson::ast::ArrayValue::ArrayVal(_) = info {
                         if value_index == index {
-                            arr.remove(value_index);
+                            arr.remove(ast_index);
                             return Ok(());
                         }
                         value_index += 1;

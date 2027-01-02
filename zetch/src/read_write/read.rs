@@ -17,35 +17,27 @@ pub fn handle_read<S: AsRef<str>>(
 
     let trav = manager.traverser()?;
 
-    for key in &path {
+    for (path_index, key) in path.iter().enumerate() {
         match trav.active()? {
             TravNode::Array => {
                 let index = trav.key_as_index(key)?;
 
                 if index >= trav.array_len()? {
-                    return Err(
-                        raise_invalid_path!(path, path.len() - 1, trav.active_as_serde()?)
-                            .attach(format!("Array index '{key}' is out of bounds.")),
-                    );
+                    return Err(raise_invalid_path!(path, path_index)
+                        .attach(format!("Array index '{key}' is out of bounds.")));
                 }
 
                 trav.array_enter(index)?;
             }
             TravNode::Object => {
                 if !trav.object_key_exists(key)? {
-                    return Err(
-                        raise_invalid_path!(path, path.len() - 1, trav.active_as_serde()?)
-                            .attach(format!("Object key '{key}' does not exist.")),
-                    );
+                    return Err(raise_invalid_path!(path, path_index)
+                        .attach(format!("Object key '{key}' does not exist.")));
                 }
                 trav.object_enter(key)?;
             }
             TravNode::Other => {
-                return Err(raise_invalid_path!(
-                    path,
-                    path.len() - 1,
-                    trav.active_as_serde()?
-                ));
+                return Err(raise_invalid_path!(path, path_index));
             }
         }
     }

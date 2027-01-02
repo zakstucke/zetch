@@ -12,14 +12,6 @@ allow = ["OpenSSL"]
 [advisories]
 unmaintained = "workspace"
 
-[[advisories.ignore ]]
-id = "RUSTSEC-2023-0071"
-reason = "Issue with rsa - no solution as of now and not too serious"
-
-[[advisories.ignore ]]
-id = "RUSTSEC-2024-0436"
-reason = "paste is unmaintained but stable"
-
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"

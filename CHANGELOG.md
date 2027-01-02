@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **JSON** — Fixed array deletion removing the wrong item, or none, when comments or blank lines precede the target.
+- Path errors identify the failing key without dumping the containing value.
+
 ## 0.1.2
 
 - **TOML** — Improved `ensure_toml_table_header` ordering and spacing.

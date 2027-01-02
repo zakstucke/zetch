@@ -1,13 +1,12 @@
 /// Simplifies creating path errs:
 macro_rules! raise_invalid_path {
-    ($path:expr, $cur_index:expr, $parent:expr) => {
+    ($path:expr, $cur_index:expr) => {
         zerr!(
             Error::FilePathError,
-            "Invalid key '{}' at path location '{}'. Parent value below.",
+            "Invalid key '{}' at path location '{}'.",
             $path[$cur_index],
             $path[..$cur_index].join(".")
         )
-        .attach($parent)
     };
 }
 
