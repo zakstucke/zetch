@@ -69,7 +69,7 @@ publish registry *packages:
     # Check and install cargo-workspaces if missing:
     if ! command -v cargo-workspaces >/dev/null 2>&1; then
         echo "Installing cargo-workspaces..."
-        cargo binstall cargo-workspaces --no-confirm
+        cargo binstall cargo-workspaces --version 0.4.2 --locked --no-confirm
     fi
 
     # Check and install cargo-semver-checks if missing:
@@ -77,7 +77,7 @@ publish registry *packages:
         echo "Installing cargo-semver-checks..."
         # https://github.com/obi1kenobi/cargo-semver-checks/pull/1286
         # cargo binstall cargo-semver-checks --no-confirm
-        cargo install --git https://github.com/zakstucke/cargo-semver-checks.git --rev 41344d77f5f04ab5ffaea544e875f8ce1ef113b8 cargo-semver-checks
+        cargo install --git https://github.com/zakstucke/cargo-semver-checks.git --rev 41344d77f5f04ab5ffaea544e875f8ce1ef113b8 --locked cargo-semver-checks
     fi
 
     MEMBER_DIRS=$({{ call_recipe }} _workspace-member-dirs)
